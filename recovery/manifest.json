@@ -1,0 +1,399 @@
+[
+  {
+    "version": "current",
+    "deploymentId": "dpl_H4nUg82k3SdSHgvogVnpp5V4yYT1",
+    "files": [
+      {
+        "path": "app/[[...path]]/page.tsx",
+        "sha1": "c76eb287d1729488e16335f0f29a12c2eee3376d",
+        "recovered": false
+      },
+      {
+        "path": "app/api/[...action]/route.ts",
+        "sha1": "6f917c6b8f6cc28f9877ffc231d8837ed0618294",
+        "recovered": true
+      },
+      {
+        "path": "app/layout.tsx",
+        "sha1": "f87cf65f14b4f329fc8881fe67cd507a3deb032e",
+        "recovered": true
+      },
+      {
+        "path": "app/manifest.webmanifest",
+        "sha1": "c4664f39642a4d24128ebbe1a5560581fa8306f1",
+        "recovered": true
+      },
+      {
+        "path": "app/qr/route.ts",
+        "sha1": "fd4b03b09e8c7655a7250f59280a7fa43960fc18",
+        "recovered": true
+      },
+      {
+        "path": "app/tailwind.css",
+        "sha1": "bc88d84796e6fce9c1d835408053cf3fb1edb2fc",
+        "recovered": true
+      },
+      {
+        "path": "eslint.config.mjs",
+        "sha1": "8706c779272dce279986533a845984a329269221",
+        "recovered": true
+      },
+      {
+        "path": "package.json",
+        "sha1": "34f8ab982a39f46b721dca172ce83f466a3b8b3b",
+        "recovered": true
+      },
+      {
+        "path": "postcss.config.mjs",
+        "sha1": "18b51030fd12bdfa0c0cb5316ccf6abac97345b8",
+        "recovered": true
+      },
+      {
+        "path": "public/app-icon-180.png",
+        "sha1": "241c011437af5fdf3379b05d0caf626dfc660ca0",
+        "recovered": false
+      },
+      {
+        "path": "public/app-icon-192.png",
+        "sha1": "962901568824885da44e9ae3d4cc741f2c511ade",
+        "recovered": false
+      },
+      {
+        "path": "public/app-icon-512.png",
+        "sha1": "a6b7e3c13cabf61fb3c4938d167042674f54c354",
+        "recovered": false
+      },
+      {
+        "path": "public/app.js",
+        "sha1": "c1b2214f17ae483ed819739f989e5a88aa4d9232",
+        "recovered": true
+      },
+      {
+        "path": "public/i18n.js",
+        "sha1": "283ce64c2f73c6b6ca9038a382ae474941592186",
+        "recovered": true
+      },
+      {
+        "path": "public/logo.svg",
+        "sha1": "a797a43b6efcd1302cd2bb047f627232813d2d76",
+        "recovered": true
+      },
+      {
+        "path": "public/menu-photo-credits.html",
+        "sha1": "4f493e860ec1884d1a6f79c14d1b1dafd112ae71",
+        "recovered": true
+      },
+      {
+        "path": "public/offline.html",
+        "sha1": "2db19fae6ad6440f597208be6befed36f31a2ec8",
+        "recovered": true
+      },
+      {
+        "path": "public/plus-jakarta-sans-license.txt",
+        "sha1": "7bd69a3a0ed3447623c625ea4bd6ec731a2a2180",
+        "recovered": true
+      },
+      {
+        "path": "public/plus-jakarta-sans.woff2",
+        "sha1": "a389d97de580a2d6a3723112234bd2b3839ce0db",
+        "recovered": false
+      },
+      {
+        "path": "public/sales.js",
+        "sha1": "93e6eb86dbcdddc846edc93d9b8d2a3903d1c980",
+        "recovered": true
+      },
+      {
+        "path": "public/site.css",
+        "sha1": "2ee6f280c27da14d87a175ae3559b77993b69ea8",
+        "recovered": true
+      },
+      {
+        "path": "public/staff.js",
+        "sha1": "94e42539a0e879efe4edc86459221f5c64a5266c",
+        "recovered": true
+      },
+      {
+        "path": "public/sw.js",
+        "sha1": "2af7dc349ee14ed0d6f7794d3b6ae2d85e5aeebd",
+        "recovered": true
+      },
+      {
+        "path": "public/theme.js",
+        "sha1": "6af8165bd8016c4c384c6f0b640d2b4557c1b4b0",
+        "recovered": true
+      },
+      {
+        "path": "scripts/apply-item-readiness.mjs",
+        "sha1": "b8ba8fbf77141ed5a6fbbed8cfd0813554269b1b",
+        "recovered": false
+      },
+      {
+        "path": "scripts/apply-serving-handoff.mjs",
+        "sha1": "f60fc36fac5993fcf49f6ce27a1180f98dadc8c3",
+        "recovered": false
+      },
+      {
+        "path": "scripts/apply-shift-improvements.mjs",
+        "sha1": "c9b79a4b0149a1deb1140a9f38bfef207d3194ac",
+        "recovered": false
+      },
+      {
+        "path": "server/api.mjs",
+        "sha1": "850f36ae007bd1358e1068c787b142ac81d5eef8",
+        "recovered": false
+      },
+      {
+        "path": "server/auth.mjs",
+        "sha1": "2c03c920620a2519e86c2d5f7f1d774382ee561f",
+        "recovered": false
+      },
+      {
+        "path": "server/catalog.mjs",
+        "sha1": "3d392143b8db645f81656bd4d701e0a1c386d09f",
+        "recovered": true
+      },
+      {
+        "path": "server/hosted.mjs",
+        "sha1": "8a5b4443e5b68ca558c1b53b25063d0d460dc1cd",
+        "recovered": true
+      },
+      {
+        "path": "server/loading.mjs",
+        "sha1": "d983599973e5e40a9b1dcedce6427e98dc594b95",
+        "recovered": false
+      },
+      {
+        "path": "server/manage.mjs",
+        "sha1": "f997b365b59e9e1bb8e366a2e8bf04799f6a9d85",
+        "recovered": false
+      },
+      {
+        "path": "server/orders.mjs",
+        "sha1": "95db0f09b46ea34dc6b72d4b63c1d500e087a5d5",
+        "recovered": false
+      },
+      {
+        "path": "server/qr.mjs",
+        "sha1": "c70c53474dc46b6467a0990ebf9913cb39ddb4dc",
+        "recovered": true
+      },
+      {
+        "path": "server/restaurant-links.mjs",
+        "sha1": "6e639cf25c3b61b041fe8cb26bccf223cc285aef",
+        "recovered": false
+      },
+      {
+        "path": "server/seed.mjs",
+        "sha1": "deea9de6f19c6188c06bc1717c24ec9a093cc84a",
+        "recovered": true
+      },
+      {
+        "path": "server/store.mjs",
+        "sha1": "8f10fdfd36cd571c0ad1ebaddf82197c2b16422a",
+        "recovered": true
+      },
+      {
+        "path": "tsconfig.json",
+        "sha1": "f4d60dc4ba611ec6346f2968bc640ee0d99f82b0",
+        "recovered": true
+      },
+      {
+        "path": "vercel.json",
+        "sha1": "ac5ab5bd60514020e2ec82adeb402bf92b92a701",
+        "recovered": true
+      }
+    ]
+  },
+  {
+    "version": "before",
+    "deploymentId": "dpl_7E5K3Ln5YsFhDACqWzzcxPhg5Mw1",
+    "files": [
+      {
+        "path": "app/[[...path]]/page.tsx",
+        "sha1": "c76eb287d1729488e16335f0f29a12c2eee3376d",
+        "recovered": false
+      },
+      {
+        "path": "app/api/[...action]/route.ts",
+        "sha1": "6f917c6b8f6cc28f9877ffc231d8837ed0618294",
+        "recovered": true
+      },
+      {
+        "path": "app/layout.tsx",
+        "sha1": "f87cf65f14b4f329fc8881fe67cd507a3deb032e",
+        "recovered": true
+      },
+      {
+        "path": "app/manifest.webmanifest",
+        "sha1": "c4664f39642a4d24128ebbe1a5560581fa8306f1",
+        "recovered": true
+      },
+      {
+        "path": "app/qr/route.ts",
+        "sha1": "fd4b03b09e8c7655a7250f59280a7fa43960fc18",
+        "recovered": true
+      },
+      {
+        "path": "app/tailwind.css",
+        "sha1": "bc88d84796e6fce9c1d835408053cf3fb1edb2fc",
+        "recovered": true
+      },
+      {
+        "path": "eslint.config.mjs",
+        "sha1": "8706c779272dce279986533a845984a329269221",
+        "recovered": true
+      },
+      {
+        "path": "package.json",
+        "sha1": "34f8ab982a39f46b721dca172ce83f466a3b8b3b",
+        "recovered": true
+      },
+      {
+        "path": "postcss.config.mjs",
+        "sha1": "18b51030fd12bdfa0c0cb5316ccf6abac97345b8",
+        "recovered": true
+      },
+      {
+        "path": "public/app-icon-180.png",
+        "sha1": "241c011437af5fdf3379b05d0caf626dfc660ca0",
+        "recovered": false
+      },
+      {
+        "path": "public/app-icon-192.png",
+        "sha1": "962901568824885da44e9ae3d4cc741f2c511ade",
+        "recovered": false
+      },
+      {
+        "path": "public/app-icon-512.png",
+        "sha1": "a6b7e3c13cabf61fb3c4938d167042674f54c354",
+        "recovered": false
+      },
+      {
+        "path": "public/app.js",
+        "sha1": "a3d2cad1527f34bd0151006144d4d0fb2ebaff54",
+        "recovered": true
+      },
+      {
+        "path": "public/logo.svg",
+        "sha1": "a797a43b6efcd1302cd2bb047f627232813d2d76",
+        "recovered": true
+      },
+      {
+        "path": "public/menu-photo-credits.html",
+        "sha1": "4f493e860ec1884d1a6f79c14d1b1dafd112ae71",
+        "recovered": true
+      },
+      {
+        "path": "public/offline.html",
+        "sha1": "2db19fae6ad6440f597208be6befed36f31a2ec8",
+        "recovered": true
+      },
+      {
+        "path": "public/plus-jakarta-sans-license.txt",
+        "sha1": "7bd69a3a0ed3447623c625ea4bd6ec731a2a2180",
+        "recovered": true
+      },
+      {
+        "path": "public/plus-jakarta-sans.woff2",
+        "sha1": "a389d97de580a2d6a3723112234bd2b3839ce0db",
+        "recovered": false
+      },
+      {
+        "path": "public/sales.js",
+        "sha1": "e55e1fc5012786ed716bba82f55cb2a844c64918",
+        "recovered": true
+      },
+      {
+        "path": "public/site.css",
+        "sha1": "350c6bdeb15303251e3d110bc4cc5f9604ae5420",
+        "recovered": true
+      },
+      {
+        "path": "public/staff.js",
+        "sha1": "f3316e295ccfa310b40a385c24f1ddee41537be6",
+        "recovered": true
+      },
+      {
+        "path": "public/sw.js",
+        "sha1": "2af7dc349ee14ed0d6f7794d3b6ae2d85e5aeebd",
+        "recovered": true
+      },
+      {
+        "path": "public/theme.js",
+        "sha1": "6af8165bd8016c4c384c6f0b640d2b4557c1b4b0",
+        "recovered": true
+      },
+      {
+        "path": "scripts/apply-shift-improvements.mjs",
+        "sha1": "c9b79a4b0149a1deb1140a9f38bfef207d3194ac",
+        "recovered": false
+      },
+      {
+        "path": "server/api.mjs",
+        "sha1": "850f36ae007bd1358e1068c787b142ac81d5eef8",
+        "recovered": false
+      },
+      {
+        "path": "server/auth.mjs",
+        "sha1": "2c03c920620a2519e86c2d5f7f1d774382ee561f",
+        "recovered": false
+      },
+      {
+        "path": "server/catalog.mjs",
+        "sha1": "3d392143b8db645f81656bd4d701e0a1c386d09f",
+        "recovered": true
+      },
+      {
+        "path": "server/hosted.mjs",
+        "sha1": "8a5b4443e5b68ca558c1b53b25063d0d460dc1cd",
+        "recovered": true
+      },
+      {
+        "path": "server/loading.mjs",
+        "sha1": "d983599973e5e40a9b1dcedce6427e98dc594b95",
+        "recovered": false
+      },
+      {
+        "path": "server/manage.mjs",
+        "sha1": "f997b365b59e9e1bb8e366a2e8bf04799f6a9d85",
+        "recovered": false
+      },
+      {
+        "path": "server/orders.mjs",
+        "sha1": "95db0f09b46ea34dc6b72d4b63c1d500e087a5d5",
+        "recovered": false
+      },
+      {
+        "path": "server/qr.mjs",
+        "sha1": "c70c53474dc46b6467a0990ebf9913cb39ddb4dc",
+        "recovered": true
+      },
+      {
+        "path": "server/restaurant-links.mjs",
+        "sha1": "6e639cf25c3b61b041fe8cb26bccf223cc285aef",
+        "recovered": false
+      },
+      {
+        "path": "server/seed.mjs",
+        "sha1": "deea9de6f19c6188c06bc1717c24ec9a093cc84a",
+        "recovered": true
+      },
+      {
+        "path": "server/store.mjs",
+        "sha1": "8f10fdfd36cd571c0ad1ebaddf82197c2b16422a",
+        "recovered": true
+      },
+      {
+        "path": "tsconfig.json",
+        "sha1": "f4d60dc4ba611ec6346f2968bc640ee0d99f82b0",
+        "recovered": true
+      },
+      {
+        "path": "vercel.json",
+        "sha1": "ac5ab5bd60514020e2ec82adeb402bf92b92a701",
+        "recovered": true
+      }
+    ]
+  }
+]

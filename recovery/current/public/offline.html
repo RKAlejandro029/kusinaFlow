@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <title>KusinaFlow is offline</title>
+  <script src="/theme.js"></script>
+  <style>
+    body { margin: 0; font: 16px/1.5 system-ui, sans-serif; color: #441501; background: #fffaf4; }
+    :root[data-theme=dark] { color-scheme: dark; }
+    :root[data-theme=dark] body { color: #fff4e9; background: #21130f; }
+    main { max-width: 28rem; margin: auto; padding: max(24px,env(safe-area-inset-top)) max(18px,env(safe-area-inset-right)) 24px max(18px,env(safe-area-inset-left)); }
+    h1 { line-height: 1.1; }
+    button { display: inline-grid; place-items: center; width: 44px; height: 44px; border: 1px solid currentColor; border-radius: 50%; background: transparent; color: inherit; }
+    button:focus-visible { outline: 3px solid #C30405; outline-offset: 3px; }
+    :root[data-theme=dark] button:focus-visible { outline-color: #FD9D03; }
+  </style>
+</head>
+<body>
+  <main>
+    <h1>You're offline</h1>
+    <p>Reconnect to the internet, then reload this page to use KusinaFlow.</p>
+    <button type="button" class="button light theme-toggle" data-theme-toggle aria-label="Dark mode" title="Dark mode" aria-pressed="false"><svg aria-hidden="true" focusable="false" viewBox="0 0 24 24" width="21" height="21" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M20.7 14.4A8.8 8.8 0 0 1 9.6 3.3a9 9 0 1 0 11.1 11.1Z"/></svg></button>
+  </main>
+</body>
+</html>
