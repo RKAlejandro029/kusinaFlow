@@ -1,24 +1,44 @@
-# ScanServe PH
+# KusinaFlow
 
-A restaurant ordering website for Vercel and Supabase. The public home displays the restaurant's current menu. Guests scan their table QR to place and track orders. Staff record cash after collecting it, and the kitchen sees the order after full payment.
+KusinaFlow is a QR ordering app for dine-in restaurants. Guests scan their table QR to browse the menu, place an order, split a bill, and track preparation. Service staff collect cash and serve orders. Kitchen staff manage preparation, and administrators manage menus, tables, staff access, and sales.
 
-| Page | Purpose |
+The app uses Next.js, React, and Tailwind CSS on Vercel, with Supabase Postgres and Auth.
+
+## Live app
+
+| Page | What you can do |
 | --- | --- |
-| `/` | Public menu with prices and availability |
-| `/r/<restaurant>/<table-code>` | Table ordering, bill splitting, and order tracking |
-| `/login` | Supabase email/password sign-in |
-| `/staff/<restaurant>/service` | Unpaid orders, cash collection, assistance, and serving |
-| `/kitchen` | Paid order queue and preparation status |
-| `/admin/sales` | Admin-only sales metrics, refunds, and 30-day CSV export |
+| [Public menu](https://kusinaflow.vercel.app/) | Browse dishes, prices, and availability. |
+| [Table 04 ordering](https://kusinaflow.vercel.app/r/kusinaflow/4nyk8bdwm9KE) | Open the table menu. In service, guests use the QR at their own table. |
+| [Staff sign-in](https://kusinaflow.vercel.app/login?restaurant=kusinaflow) | Sign in with the email or staff ID assigned to you. |
+| [Service](https://kusinaflow.vercel.app/staff/kusinaflow/service) | Handle assistance and bill requests, record cash collected, and mark orders served. |
+| [Kitchen](https://kusinaflow.vercel.app/staff/kusinaflow/kitchen) | Prepare orders, read guest notes, mark orders ready, and undo Ready before service. |
+| [Admin](https://kusinaflow.vercel.app/staff/kusinaflow) · [Sales](https://kusinaflow.vercel.app/staff/kusinaflow/analytics) | Manage restaurant settings, staff, menus, and table QR codes. Review sales, refunds, and CSV exports. |
 
-## Deploy
+For cash paid before preparation, Kitchen receives the order after staff record full payment. When a restaurant enables pay-after ordering, Service approves the order before sending it to Kitchen. QR Ph test payments, where available, are simulated.
 
-Follow [DEPLOYMENT.md](DEPLOYMENT.md) to apply the Supabase migration, provision a restaurant and administrator, and configure Vercel. Create menus, tables, and staff accounts in the admin portal after deployment. The hosted app uses your own restaurant data and only accepts in-person cash orders.
+## GitHub and Vercel
 
-## Verify
+The [GitHub repository](https://github.com/RKAlejandro029/kusinaFlow) was renamed from `scanserve-ph`. The live app and the preview are deployed separately from the source currently on `main`. Connection recovery, revised checkout and sales reporting, serving-task reassignment, kitchen stations, and streamlined staff controls are in the [Vercel preview](https://scanserve-qqmtgw5zo-rkalejandro029s-projects.vercel.app/) and have not been released to production.
 
-Use Node.js 24. Run `node --test` for the dependency-free workflow tests. Run `npm install`, then `npm run typecheck`, `npm run lint`, and `npm run build` for Next.js verification.
+## Run the checked-in version locally
 
-The automated tests use SQLite and a stubbed Supabase Auth response to exercise hosted-mode business logic. Complete the live checks in [DEPLOYMENT.md](DEPLOYMENT.md) against your Supabase project and deployed HTTPS origin.
+Use Node.js 24.
 
-The separate `npm run demo` command runs the original local SQLite sandbox. It does not participate in the Vercel runtime or seed the hosted database.
+```sh
+npm install
+npm run demo
+```
+
+The demo uses local SQLite. For the Next.js app backed by Supabase, follow [DEPLOYMENT.md](DEPLOYMENT.md) to set up a development project and `.env.local`, then run `npm run dev`. Keep Supabase server credentials out of Git.
+
+## Verify changes
+
+```sh
+npm test
+npm run typecheck
+npm run lint
+npm run build
+```
+
+The checked-in workflow tests use SQLite and stubbed Supabase Auth responses. [DEPLOYMENT.md](DEPLOYMENT.md) covers deployment and live verification for this version of the source.
