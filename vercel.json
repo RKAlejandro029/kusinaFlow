@@ -1,1 +1,4 @@
-{ "framework": "nextjs" }
+{
+  "framework": "nextjs",
+  "ignoreCommand": "test \"$VERCEL_GIT_COMMIT_MESSAGE\" = 'docs: archive the live KusinaFlow release [recovery]' || test \"$(git log -1 --format=%s 2>/dev/null)\" = 'docs: archive the live KusinaFlow release [recovery]'"
+}

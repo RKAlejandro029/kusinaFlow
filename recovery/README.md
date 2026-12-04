@@ -10,3 +10,5 @@ These partial source snapshots capture two KusinaFlow deployments from December 
 The current release includes the redesigned Insights dashboard and EN/FIL switch. The earlier release preserves the KusinaFlow theme and logo from before those two changes.
 
 [Manifest](./manifest.json) lists every original source file and its Vercel SHA-1. A file marked `recovered: false` still needs to be restored from authorized source access. Publishing this archive does not require a database export or environment credentials.
+
+The synchronization commit skips the Vercel build. Production continues to use the existing Vercel deployment until the missing files can be recovered.
