@@ -1,5 +1,6 @@
 import { randomBytes, randomUUID } from 'node:crypto';
 import { clean, requireThat, roles } from './orders.mjs';
+import { restaurantMenus } from './catalog.mjs';
 
 function text(value, label, length = 100) {
   const result = clean(value, length);
@@ -26,14 +27,37 @@ export function manage(state, action, input) {
     state.taxBps = number(input.taxBps, 0, 10000, 'tax rate');
     state.serviceBps = number(input.serviceBps, 0, 10000, 'service rate');
     state.targetMinutes = number(input.targetMinutes, 1, 240, 'preparation target');
+    if (typeof input.payAfterEnabled === 'boolean') state.payAfterEnabled = input.payAfterEnabled;
+    if (typeof input.assistanceEnabled === 'boolean') state.assistanceEnabled = input.assistanceEnabled;
   } else if (action === 'branch') {
-    upsert(state.branches, input.id, { name: text(input.name, 'a branch name') });
+    const current = state.branches.find(row => row.id === input.id);
+    const menuId = input.menuId ?? current?.menuId ?? 'default';
+    requireThat(restaurantMenus(state).some(row => row.id === menuId), 'Choose an existing menu.');
+    const opensAt = clean(input.opensAt ?? current?.opensAt, 10);
+    const closesAt = clean(input.closesAt ?? current?.closesAt, 10);
+    const isTime = value => /^(?:[01]\d|2[0-3]):[0-5]\d$/.test(value);
+    requireThat((!opensAt && !closesAt) || (isTime(opensAt) && isTime(closesAt) && opensAt !== closesAt),
+      'Enter different opening and closing times, or leave both blank for 24-hour ordering.');
+    const orderingPaused = input.orderingPaused ?? current?.orderingPaused ?? false;
+    requireThat(typeof orderingPaused === 'boolean', 'Choose whether ordering is paused.');
+    upsert(state.branches, input.id, { name: text(input.name, 'a branch name'), menuId, opensAt, closesAt,
+      address: clean(input.address ?? current?.address, 250), orderingPaused });
+  } else if (action === 'menu') {
+    const name = text(input.name, 'a menu name');
+    requireThat(!restaurantMenus(state).some(row => row.id !== input.id && row.name.toLowerCase() === name.toLowerCase()), 'A menu with this name already exists.');
+    if (input.id === 'default') state.menuName = name;
+    else upsert(state.menus ??= [], input.id, { name });
   } else if (action === 'category') {
     if (input.archive) {
       requireThat(state.categories.some(row => row.id === input.id), 'Category not found.', 404);
       requireThat(!state.menu.some(item => item.category === input.id && !item.archived), 'Move or archive dishes in this category first.');
       state.categories = state.categories.filter(row => row.id !== input.id);
-    } else upsert(state.categories, input.id, { name: text(input.name, 'a category name') });
+    } else {
+      const current = state.categories.find(row => row.id === input.id);
+      const menuId = current?.menuId || (current ? 'default' : input.menuId || 'default');
+      requireThat(restaurantMenus(state).some(row => row.id === menuId), 'Choose an existing menu.');
+      upsert(state.categories, input.id, { name: text(input.name, 'a category name'), menuId });
+    }
   } else if (action === 'menu-item') {
     if (input.archive || input.toggle) {
       const item = state.menu.find(row => row.id === input.id && !row.archived);
@@ -73,13 +97,13 @@ export function manage(state, action, input) {
     if (current) Object.assign(current, { name, branch: input.branch, active: input.active === true });
     else state.tables.push({ code: randomBytes(9).toString('base64url'), name, branch: input.branch, active: input.active === true });
   } else if (action === 'employee') {
-    const id = text(input.id, 'the Supabase user ID', 45);
-    requireThat(/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i.test(id), 'Enter a valid Supabase user ID.');
-    const current = state.employees.find(row => row.id === id.toLowerCase());
+    const current = state.employees.find(row => row.id === input.id);
     requireThat(roles.includes(input.role) || input.role === 'revoked', 'Choose a staff role.');
+    requireThat(current || (input.loginId && input.role !== 'revoked'), 'Staff account not found.', 404);
     requireThat(!(current?.role === 'admin' && input.role !== 'admin' && !state.demo
       && state.employees.filter(row => row.role === 'admin').length <= 1), 'Keep at least one administrator.');
-    const row = { id: id.toLowerCase(), name: text(input.name, 'an employee name'), role: input.role };
+    requireThat(!input.loginId || !state.employees.some(row => row !== current && row.loginId === input.loginId), 'This user ID is already assigned.', 409);
+    const row = { id: input.id, role: input.role, ...(input.loginId ? { loginId: input.loginId } : {}) };
     if (current) Object.assign(current, row);
     else state.employees.push(row);
   } else if (action === 'promotion') {

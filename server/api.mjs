@@ -1,10 +1,11 @@
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
-import { createAuth } from './auth.mjs';
+import { createAuth, staffAccountDomain, staffEmail } from './auth.mjs';
 import { manage } from './manage.mjs';
+import { branchCatalog, orderingMessage, restaurantMenus } from './catalog.mjs';
 import { demoRestaurant } from './seed.mjs';
-import { analytics, clean, InputError, makeQuote, payOrder, placeOrder, recommendations, refundOrder, requireThat, splitOrder, updateStatus } from './orders.mjs';
+import { guestCookie, publicRestaurantSlug, storedRestaurantSlug } from './restaurant-links.mjs';
+import { analytics, awaitingServiceApproval, clean, InputError, makeQuote, payOrder, placeOrder, recommendations, refundOrder, releasedToKitchen, requireThat, roles, splitOrder, transitions, updateStatus } from './orders.mjs';
 
-const guestCookie = 'scanserve_guest';
 const staffCookie = 'scanserve_auth';
 const recoveryCookie = 'scanserve_recovery';
 function json(value, status = 200, ...cookies) {
@@ -13,13 +14,22 @@ function json(value, status = 200, ...cookies) {
   return Response.json(value, { status, headers });
 }
 const hash = token => createHash('sha256').update(token).digest('hex');
+const employeeKey = (slug, id) => hash(slug + ':' + id);
+const emailPattern = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+const staffIdPattern = /^[a-z0-9][a-z0-9._-]{2,31}$/;
 const orderView = order => {
-  const view = { ...order };
+  const view = { ...order, kitchenReleased: releasedToKitchen(order), awaitingServiceApproval: awaitingServiceApproval(order),
+    feedbackSubmitted: Boolean(order.feedback) };
   delete view.key;
   delete view.session;
+  delete view.servingStaff;
+  delete view.feedback;
+  delete view.kitchenIssue;
   return view;
 };
 const terminal = ['completed', 'rejected', 'cancelled'];
+const assistanceKinds = ['waiter', 'water', 'utensils', 'napkins', 'table'];
+const assignmentView = (staffId, userId) => staffId ? staffId === userId ? 'mine' : 'claimed' : 'available';
 
 function cookieValue(request, name) {
   return request.headers.get('cookie')?.split(';').map(s => s.trim()).find(s => s.startsWith(name + '='))?.slice(name.length + 1);
@@ -63,8 +73,8 @@ function limit(state, key, limit, duration = 60000) {
   else state.rates.push({ key, until: now + duration, count: 1 });
 }
 
-export function createApi({ store, origin, defaultSlug, demoEnabled = false, supabaseUrl, anonKey, demoSecret, fetcher = fetch }) {
-  const auth = createAuth({ supabaseUrl, anonKey, demoSecret, fetcher });
+export function createApi({ store, origin, defaultSlug, demoEnabled = false, supabaseUrl, anonKey, adminKey, demoSecret, fetcher = fetch }) {
+  const auth = createAuth({ supabaseUrl, anonKey, adminKey, demoSecret, fetcher });
 
   async function load(slug) {
     const data = await store.get(slug);
@@ -93,20 +103,40 @@ export function createApi({ store, origin, defaultSlug, demoEnabled = false, sup
         requireThat(request.headers.get('sec-fetch-site') !== 'cross-site', 'Request origin is invalid.', 403);
       }
       const input = post ? await readJSON(request) : Object.fromEntries(url.searchParams);
-      const slug = input.slug || defaultSlug || (demoEnabled ? 'mesa-demo' : '');
+      const slug = storedRestaurantSlug(input.slug || defaultSlug || (demoEnabled ? 'mesa-demo' : ''), defaultSlug);
       requireThat(typeof slug === 'string' && /^[a-z0-9-]{1,64}$/.test(slug), 'Restaurant not found.', 404);
       if (action === 'logout' && post) return json({ ok: true }, 200, setCookie(url, staffCookie, '', 0));
 
       const { state } = await load(slug);
       if (action === 'catalog' && !post) {
-        const dishes = state.menu.filter(item => !item.archived).map(({ id, category, name, price, description, image, available, dietary, allergens }) =>
+        const catalog = branchCatalog(state);
+        const dishes = catalog.menu.filter(item => !item.archived).map(({ id, category, name, price, description, image, available, dietary, allergens }) =>
           ({ id, category, name, price, description, image, available, dietary, allergens }));
-        return json({ name: state.name, description: state.description, categories: state.categories, dishes });
+        return json({ name: state.name, description: state.description, categories: catalog.categories, dishes });
       }
       if (action === 'login' && post) {
         const ip = request.headers.get('x-vercel-forwarded-for') || 'local';
         await mutate(slug, current => limit(current, 'login:' + hash(ip), 12));
-        const login = await auth.login(input, state.demo);
+        let email;
+        if (input.loginId !== undefined) {
+          const id = clean(input.loginId, 254).toLowerCase();
+          requireThat(!id.endsWith(staffAccountDomain), 'The email or user ID and password did not match.', 401);
+          if (id.includes('@')) input.email = id;
+          else {
+            requireThat(staffIdPattern.test(id) && state.employees.some(row => row.loginId === id && row.role !== 'revoked'),
+              'The user ID and password did not match.', 401);
+            email = staffEmail(slug, id);
+          }
+        }
+        requireThat(!clean(input.email, 254).toLowerCase().endsWith(staffAccountDomain), 'Use your assigned user ID to sign in.', 401);
+        const login = await auth.login(input, state.demo, email);
+        if (input.loginId !== undefined || input.guest === true) {
+          const identity = login.id ? login : await auth.user(login.token, state.demo);
+          requireThat(identity?.id, 'Could not verify this account. Try signing in again.', 401);
+          const role = identity.role || state.employees.find(row => row.id === identity.id && roles.includes(row.role))?.role;
+          if (input.loginId !== undefined) requireThat(role, 'This account does not have staff access for this restaurant.', 403);
+          else requireThat(!role, 'Use the staff sign-in page for this account, or continue ordering as a guest.', 403);
+        }
         return json({ ok: true }, 200, setCookie(url, staffCookie, login.token, login.maxAge));
       }
       if (action === 'register' && post) {
@@ -121,77 +151,198 @@ export function createApi({ store, origin, defaultSlug, demoEnabled = false, sup
         const ip = request.headers.get('x-vercel-forwarded-for') || 'local';
         await mutate(slug, current => limit(current, 'recover:' + hash(ip), 4));
         const verifier = randomBytes(32).toString('base64url');
-        await auth.requestRecovery(input, verifier);
+        const redirectTo = new URL('/reset-password', origin || url.origin).href;
+        await auth.requestRecovery(input, verifier, redirectTo);
         return json({ ok: true }, 200, setCookie(url, recoveryCookie, verifier, 3600, '/api/reset-password'));
       }
       if (action === 'reset-password' && post) {
         requireThat(!state.demo, 'Password recovery is unavailable for the demo.', 404);
         const session = await auth.resetPassword(input, cookieValue(request, recoveryCookie));
         const employee = state.employees.find(row => row.id === session.id && row.role !== 'revoked');
-        return json({ ok: true, next: employee ? '/staff/' + slug : '/' }, 200,
+        return json({ ok: true, next: employee ? '/staff/' + (slug === defaultSlug ? publicRestaurantSlug(slug) : slug) : '/' }, 200,
           setCookie(url, staffCookie, session.token, session.maxAge),
           setCookie(url, recoveryCookie, '', 0, '/api/reset-password'));
       }
 
       const authToken = cookieValue(request, staffCookie);
       const user = await auth.user(authToken, state.demo);
-      const roleFor = current => user?.role || current.employees.find(row => row.id === user?.id && row.role !== 'revoked')?.role;
+      const roleFor = current => user?.role || current.employees.find(row => row.id === user?.id && roles.includes(row.role))?.role;
+      const guestAccount = current => user && !user.role && !current.employees.some(row => row.id === user.id) ? user.id : null;
       if (action === 'staff' && !post) {
         const role = roleFor(state);
         requireThat(role, 'Sign in with a restaurant staff account.', 401);
         const kitchen = role === 'kitchen';
-        const orders = state.orders.filter(order => !kitchen || order.payment.status === 'paid');
+        const orders = state.orders.filter(order => !kitchen || releasedToKitchen(order));
         const base = {
           role, name: state.name, demo: state.demo, branches: state.branches, tables: kitchen ? [] : state.tables,
-          targetMinutes: state.targetMinutes, orders: orders.map(order => ({ ...orderView(order), session: order.session })),
+          targetMinutes: state.targetMinutes, orders: orders.map(order => ({ ...orderView(order), session: order.session,
+            ...(kitchen ? {} : { servingAssignment: assignmentView(order.servingStaff, user.id) }),
+            ...(role === 'admin' && order.feedback ? { feedback: order.feedback } : {}),
+            ...(order.kitchenIssue && (role !== 'kitchen' || !order.kitchenIssue.resolvedAt) ? { kitchenIssue: order.kitchenIssue } : {}) })),
           sessions: kitchen ? [] : state.sessions.filter(session => !session.closed).map(({ id, table, createdAt }) => ({ id, table, createdAt })),
-          assistance: kitchen ? [] : state.assistance.filter(entry => !entry.resolved)
+          assistance: kitchen ? [] : state.assistance.filter(entry => !entry.resolved).map(({ claimedBy, ...entry }) =>
+            ({ ...entry, assignment: assignmentView(claimedBy, user.id) }))
         };
         return json(role === 'admin' ? { ...base, menu: state.menu.filter(item => !item.archived),
-          categories: state.categories, employees: state.employees, promotions: state.promotions,
+          categories: state.categories, menus: restaurantMenus(state), employees: state.employees.map(({ id, name, loginId, role }) =>
+            ({ key: employeeKey(slug, id), name, loginId, role })), promotions: state.promotions,
           settings: { name: state.name, description: state.description, taxBps: state.taxBps, serviceBps: state.serviceBps,
-            targetMinutes: state.targetMinutes }, analytics: analytics(state.orders) } : base);
+            targetMinutes: state.targetMinutes, payAfterEnabled: state.payAfterEnabled ?? state.demo,
+            assistanceEnabled: state.assistanceEnabled !== false }, analytics: analytics(state.orders) } : base);
+      }
+      if (action === 'staff/employee-password' && post) {
+        const password = typeof input.password === 'string' ? input.password : '';
+        const employee = await mutate(slug, current => {
+          requireThat(roleFor(current) === 'admin' && !current.demo, 'This action requires a restaurant administrator.', 403);
+          requireThat(password.length >= 10 && password.length <= 128, 'Use a password of 10 to 128 characters.');
+          const target = current.employees.find(row => employeeKey(slug, row.id) === input.id && row.role !== 'revoked');
+          requireThat(target && staffIdPattern.test(target.loginId || ''), 'Choose an active user ID account.', 404);
+          limit(current, 'staff-password:' + hash(user.id), 5);
+          return target;
+        });
+        await auth.resetStaffPassword(employee.id, staffEmail(slug, employee.loginId), password);
+        await mutate(slug, current => {
+          current.audit.push({ action: 'employee-password', actor: user.id, subject: employee.id, at: new Date().toISOString() });
+        });
+        return json({ ok: true });
       }
       if (post && action.startsWith('staff/')) {
+        const task = action.slice(6);
+        let managementInput = input;
+        if (task === 'employee') {
+          requireThat(roleFor(state) === 'admin', 'This action requires an administrator.', 403);
+          requireThat(roles.includes(input.role) || (input.id && input.role === 'revoked'), 'Choose a staff role.');
+          if (input.id) {
+            const employee = state.employees.find(row => employeeKey(slug, row.id) === input.id);
+            requireThat(employee, 'Staff account not found.', 404);
+            managementInput = { id: employee.id, role: input.role };
+          } else {
+            const loginId = typeof input.loginId === 'string' ? input.loginId.trim().toLowerCase() : '';
+            const isEmail = loginId.length <= 254 && emailPattern.test(loginId) && !loginId.endsWith(staffAccountDomain);
+            requireThat(isEmail || staffIdPattern.test(loginId), 'Enter an email address or a user ID of 3 to 32 letters, numbers, dots, dashes, or underscores.');
+            requireThat(!state.demo, 'Staff account creation requires a connected restaurant.', 503);
+            const password = typeof input.password === 'string' ? input.password : '';
+            requireThat(password.length <= 128, 'Use a password of 10 to 128 characters.');
+            const id = await auth.staffAccount(isEmail ? loginId : staffEmail(slug, loginId), password);
+            managementInput = { id, loginId, role: input.role };
+          }
+        }
         const result = await mutate(slug, current => {
           const role = roleFor(current);
           requireThat(role, 'Sign in with a restaurant staff account.', 401);
-          const task = action.slice(6);
           if (task === 'reset') {
             requireThat(role === 'admin' && current.demo && demoEnabled, 'Reset is available only for the demo administrator.', 403);
             Object.assign(current, demoRestaurant());
             return { ok: true };
           }
-          if (task === 'status' || task === 'payment' || task === 'refund') {
+          if (task === 'table-ready') {
+            requireThat(role === 'admin' || role === 'service', 'Only Service can mark a table ready.', 403);
+            const table = current.tables.find(row => row.code === input.id);
+            requireThat(table?.active, 'Choose an active table.', 404);
+            requireThat(input.visit === (table.visit || 0), 'The table visit has changed. Refresh Service before marking it ready.', 409);
+            const sessions = current.sessions.filter(row => row.table === table.code && !row.closed);
+            if (!sessions.length) return { ok: true };
+            const ids = new Set(sessions.map(row => row.id));
+            const orders = current.orders.filter(row => ids.has(row.session));
+            const unpaid = orders.find(order => !['rejected', 'cancelled'].includes(order.status) && !['paid', 'refunded'].includes(order.payment.status));
+            requireThat(!unpaid, 'Settle the balance for order #' + unpaid?.number + ' before marking this table ready.', 409);
+            const unserved = orders.find(order => ![...terminal, 'served'].includes(order.status));
+            requireThat(!unserved, 'Finish serving order #' + unserved?.number + ' before marking this table ready.', 409);
+            requireThat(!orders.some(order => order.kitchenIssue && !order.kitchenIssue.resolvedAt), 'Resolve the kitchen issues for this table first.', 409);
+            requireThat(!current.assistance.some(row => ids.has(row.session) && row.kind !== 'bill' && !row.resolved),
+              'Resolve open assistance requests before marking this table ready.', 409);
+            const at = new Date().toISOString();
+            for (const order of orders.filter(row => row.status === 'served')) updateStatus(order, role, 'completed');
+            for (const session of sessions) session.closed = at;
+            for (const entry of current.assistance.filter(row => ids.has(row.session) && !row.resolved)) {
+              entry.resolved = true;
+              entry.resolvedAt = at;
+            }
+            table.visit = (table.visit || 0) + 1;
+          } else if (['status', 'payment', 'refund', 'approve-order', 'claim-serving', 'flag-kitchen', 'resolve-kitchen'].includes(task)) {
             const order = current.orders.find(row => row.id === input.id);
             requireThat(order, 'Order not found.', 404);
-            if (task === 'status') {
+            if (task === 'flag-kitchen') {
+              requireThat(role === 'admin' || role === 'kitchen', 'Only Kitchen and Admin can flag preparation issues.', 403);
+              requireThat(releasedToKitchen(order) && ['received', 'confirmed', 'preparing', 'ready'].includes(order.status), 'This kitchen ticket is no longer active.', 409);
+              const reason = clean(input.reason, 250);
+              requireThat(reason, 'Describe the preparation issue.');
+              if (order.kitchenIssue && !order.kitchenIssue.resolvedAt) {
+                requireThat(order.kitchenIssue.reason === reason, 'Resolve the current kitchen issue first.', 409);
+                return { ok: true };
+              }
+              order.kitchenIssue = { reason, at: new Date().toISOString() };
+            } else if (task === 'resolve-kitchen') {
+              requireThat(role === 'admin' || role === 'service', 'Only Service and Admin can resolve kitchen issues.', 403);
+              requireThat(order.kitchenIssue, 'Kitchen issue not found.', 404);
+              if (order.kitchenIssue.resolvedAt) return { ok: true };
+              const resolution = clean(input.reason, 250);
+              requireThat(resolution, 'Describe how the issue was resolved.');
+              Object.assign(order.kitchenIssue, { resolution, resolvedAt: new Date().toISOString() });
+            } else if (task === 'claim-serving') {
+              requireThat(['admin', 'service'].includes(role), 'Only Service can claim a serving task.', 403);
+              requireThat(order.status === 'ready', 'This order is no longer waiting to be served.', 409);
+              if (order.servingStaff === user.id) return { ok: true };
+              requireThat(!order.servingStaff, 'Another staff member claimed this serving task.', 409);
+              order.servingStaff = user.id;
+            } else if (task === 'approve-order') {
+              requireThat(role === 'admin' || role === 'service', 'Only service staff and administrators can accept pay-after orders.', 403);
+              if (order.payAfter && order.serviceApprovedAt) return { ok: true };
+              requireThat(awaitingServiceApproval(order), 'This order is not awaiting service approval.', 409);
+              order.serviceApprovedAt = new Date().toISOString();
+            } else if (task === 'status') {
+              if (input.status === order.status && transitions[order.history.at(-2)?.status]?.[input.status]?.includes(role)
+                && (input.status !== 'served' || role === 'admin' || !order.servingStaff || order.servingStaff === user.id)) return { ok: true };
               const advancesFulfillment = ['confirmed', 'preparing', 'ready', 'served'].includes(input.status);
+              if (['ready', 'served', 'completed'].includes(input.status)) {
+                requireThat(!order.kitchenIssue || order.kitchenIssue.resolvedAt, 'Resolve the kitchen issue before continuing.', 409);
+              }
               if (role === 'kitchen' || advancesFulfillment) {
-                requireThat(order.payment.status === 'paid', 'Record full payment before sending this order to the kitchen.', 409);
+                requireThat(releasedToKitchen(order), 'Record full payment or have Service accept this pay-after order before sending it to the kitchen.', 409);
+              }
+              if (input.status === 'served' && role === 'service') {
+                requireThat(!order.servingStaff || order.servingStaff === user.id, 'Another staff member claimed this serving task.', 409);
+                order.servingStaff = user.id;
               }
               updateStatus(order, role, input.status, input.reason);
             }
             else if (task === 'refund') refundOrder(order, role, input.reason);
-            else payOrder(order, role, input, current.demo);
-          } else if (task === 'assist' || task === 'close') {
+            else {
+              payOrder(order, role, input, current.demo);
+              if (order.payment.status === 'paid') {
+                current.assistance.filter(row => row.orderId === order.id && row.kind === 'bill').forEach(row => { row.resolved = true; });
+              }
+            }
+          } else if (task === 'assist' || task === 'claim-assistance' || task === 'close') {
             requireThat(role === 'admin' || role === 'service', 'This action requires service staff or an administrator.', 403);
-            if (task === 'assist') {
+            if (task !== 'close') {
               const entry = current.assistance.find(row => row.id === input.id);
               requireThat(entry, 'Request not found.', 404);
-              entry.resolved = true;
+              if (task === 'claim-assistance') {
+                requireThat(!entry.resolved && entry.kind !== 'bill', 'This request is no longer available to claim.', 409);
+                if (entry.claimedBy === user.id) return { ok: true };
+                requireThat(!entry.claimedBy, 'Another staff member claimed this request.', 409);
+                entry.claimedBy = user.id;
+              } else {
+                if (entry.resolved) return { ok: true };
+                requireThat(role === 'admin' || !entry.claimedBy || entry.claimedBy === user.id, 'Another staff member claimed this request.', 409);
+                entry.resolved = true;
+                entry.resolvedAt = new Date().toISOString();
+              }
             } else {
               const session = current.sessions.find(row => row.id === input.id);
               requireThat(session, 'Session not found.', 404);
               requireThat(!current.orders.some(order => order.session === session.id && !terminal.includes(order.status)), 'Complete outstanding orders before closing the session.');
+              requireThat(!current.assistance.some(row => row.session === session.id && row.kind !== 'bill' && !row.resolved),
+                'Resolve outstanding assistance requests before closing the session.', 409);
               session.closed = new Date().toISOString();
               current.assistance.filter(row => row.session === session.id).forEach(row => { row.resolved = true; });
             }
           } else {
             requireThat(role === 'admin', 'This action requires an administrator.', 403);
-            manage(current, task, input);
+            manage(current, task, managementInput);
           }
-          current.audit.push({ action: task, actor: user.id, subject: clean(input.id || input.code), at: new Date().toISOString() });
+          current.audit.push({ action: task, actor: user.id, subject: clean(managementInput.id || input.code), at: new Date().toISOString() });
           return { ok: true };
         });
         return json(result);
@@ -206,28 +357,70 @@ export function createApi({ store, origin, defaultSlug, demoEnabled = false, sup
       const validToken = oldToken && /^[A-Za-z0-9_-]{43}$/.test(oldToken);
       const token = validToken ? oldToken : randomBytes(32).toString('base64url');
       const guestHash = hash(token);
-      const ownSessions = current => current.sessions.filter(s => s.user ? s.user === user?.id : s.guest === guestHash);
+      const ownSessions = current => {
+        const guestId = guestAccount(current);
+        return current.sessions.filter(s => s.user ? s.user === guestId : s.guest === guestHash);
+      };
       if (action === 'menu' && !post) {
         const table = findTable(state);
-        const sessions = ownSessions(state);
-        const orders = state.orders.filter(row => sessions.some(s => s.id === row.session)).map(orderView).reverse();
-        const session = sessions.find(s => s.table === table.code && !s.closed);
-        const menu = state.menu.filter(item => !item.archived);
+        const sessions = ownSessions(state).filter(session => session.table === table.code);
+        const sessionIds = new Set(sessions.map(session => session.id));
+        const orders = state.orders.filter(row => row.table === table.code && sessionIds.has(row.session));
+        const session = sessions.find(row => !row.closed);
+        const currentVisit = session || sessions.at(-1);
+        const branch = state.branches.find(row => row.id === table.branch);
+        const catalog = branchCatalog(state, branch);
+        const menu = catalog.menu.filter(item => !item.archived);
+        const assistanceRequests = session ? [...new Map(state.assistance.filter(row => row.session === session.id && row.kind !== 'bill')
+          .map(row => [row.kind || 'waiter', { kind: row.kind || 'waiter', resolved: row.resolved }])).values()] : [];
         return json({ name: state.name, description: state.description, demo: state.demo,
-          branch: state.branches.find(row => row.id === table.branch)?.name, table: table.name,
-          categories: state.categories, menu, orders, session: session?.id,
-          assistance: state.assistance.some(row => row.session === session?.id && !row.resolved),
-          recommendations: recommendations(state, clean(input.cart, 300).split(',').filter(Boolean), orders),
-          hasAccount: !!(user && !user.role) }, 200, !validToken ? setCookie(url, guestCookie, token, 2592000) : undefined);
+          branch: branch?.name, table: table.name, visit: table.visit || 0, orderingMessage: orderingMessage(branch),
+          payAfterEnabled: state.payAfterEnabled ?? state.demo, assistanceEnabled: state.assistanceEnabled !== false,
+          categories: catalog.categories, menu, orders: orders.map(orderView).reverse(), session: session?.id,
+          visitOrderIds: currentVisit ? orders.filter(order => order.session === currentVisit.id).map(order => order.id) : [],
+          assistance: assistanceRequests.some(row => !row.resolved), assistanceRequests,
+          billRequests: state.assistance.filter(row => row.session === session?.id && row.kind === 'bill' && !row.resolved).map(row => row.orderId),
+          recommendations: recommendations(catalog, clean(input.cart, 300).split(',').filter(Boolean), orders),
+          hasAccount: Boolean(guestAccount(state)) }, 200, !validToken ? setCookie(url, guestCookie, token, 2592000) : undefined);
       }
 
-      requireThat(post && ['session', 'quote', 'order', 'split', 'pay', 'assistance'].includes(action), 'Action not found.', 404);
+      requireThat(post && ['session', 'quote', 'order', 'split', 'pay', 'assistance', 'bill-out', 'feedback'].includes(action), 'Action not found.', 404);
       requireThat(validToken, 'Open the table menu before placing an order.', 403);
-      if (action === 'quote') { findTable(state); return json(makeQuote(state, input.lines)); }
+      if (action === 'quote') {
+        const table = findTable(state);
+        requireThat((input.visit ?? 0) === (table.visit || 0), 'This visit has ended. Scan your table QR to start a new visit.', 410);
+        if (typeof input.key === 'string') {
+          const session = ownSessions(state).find(row => row.table === table.code && !row.closed);
+          const order = session && state.orders.find(row => row.session === session.id && row.key === input.key);
+          if (order) return json({ existingOrder: orderView(order) });
+        }
+        const branch = state.branches.find(row => row.id === table.branch);
+        const message = orderingMessage(branch);
+        requireThat(!message, message, 409);
+        return json(makeQuote(branchCatalog(state, branch), input.lines));
+      }
       return json(await mutate(slug, current => {
         const table = findTable(current);
+        if (['session', 'order', 'assistance'].includes(action)) {
+          requireThat((input.visit ?? 0) === (table.visit || 0), 'This visit has ended. Scan your table QR to start a new visit.', 410);
+        }
         const sessions = ownSessions(current);
         let session = sessions.find(row => row.table === table.code && !row.closed);
+        if (action === 'feedback') {
+          const order = current.orders.find(row => row.id === input.id && row.table === table.code && sessions.some(s => s.id === row.session));
+          requireThat(order && ['served', 'completed'].includes(order.status), 'Feedback opens once your food has been served.', 404);
+          if (order.feedback) return orderView(order);
+          const validRating = rating => Number.isInteger(rating) && rating >= 1 && rating <= 5;
+          requireThat(validRating(input.rating), 'Choose a rating from 1 to 5.');
+          const categories = {};
+          for (const name of ['food', 'service', 'wait', 'cleanliness', 'value']) {
+            const rating = input.categories?.[name];
+            if (validRating(rating)) categories[name] = rating;
+          }
+          order.feedback = { rating: input.rating, categories, comment: clean(input.comment, 500), at: new Date().toISOString() };
+          current.audit.push({ action: 'guest-feedback', actor: 'guest', subject: order.id, branch: order.branch, at: order.feedback.at });
+          return orderView(order);
+        }
         if (action === 'split' || action === 'pay') {
           const order = current.orders.find(row => row.id === input.id && row.table === table.code && sessions.some(s => s.id === row.session));
           requireThat(order, 'Order not found.', 404);
@@ -237,27 +430,53 @@ export function createApi({ store, origin, defaultSlug, demoEnabled = false, sup
           else payOrder(order, 'guest', input, current.demo);
           return orderView(order);
         }
+        if (action === 'bill-out') {
+          requireThat(session, 'No active dining session.', 404);
+          const order = current.orders.find(row => row.id === input.id && row.session === session.id && row.table === table.code);
+          requireThat(order && order.payment.method === 'cash' && order.payment.status === 'pending' && !terminal.includes(order.status),
+            'This order does not have an outstanding cash balance.', 404);
+          requireThat(!awaitingServiceApproval(order), 'Wait for Service to accept the order before requesting the bill.', 409);
+          if (!current.assistance.some(row => row.kind === 'bill' && row.orderId === order.id && !row.resolved)) {
+            limit(current, 'guest:' + session.id, 20);
+            current.assistance.push({ id: randomUUID(), kind: 'bill', orderId: order.id, table: table.code,
+              tableName: table.name, branch: table.branch, session: session.id, createdAt: new Date().toISOString(), resolved: false });
+          }
+          return { ok: true };
+        }
         if (!session) {
           limit(current, 'session:' + table.code, 50);
-          session = { id: randomUUID(), table: table.code, guest: guestHash, user: user && !user.role ? user.id : null, createdAt: new Date().toISOString(), closed: null };
+          session = { id: randomUUID(), table: table.code, guest: guestHash, user: guestAccount(current), createdAt: new Date().toISOString(), closed: null };
           current.sessions.push(session);
-        } else if (user && !user.role && !session.user) session.user = user.id;
+        } else if (!session.user) session.user = guestAccount(current);
         if (action === 'session') return { ok: true };
-        limit(current, 'guest:' + session.id, 20);
         if (action === 'order') {
+          const prior = typeof input.key === 'string' && current.orders.find(row => row.session === session.id && row.key === input.key);
+          if (prior) return orderView(prior);
+          limit(current, 'guest:' + session.id, 20);
           requireThat(input.method === 'cash' || current.demo, 'Pay a staff member in person.');
-          return orderView(placeOrder(current, { table, session, method: input.method, key: input.key, lines: input.lines, expectedTotal: input.expectedTotal }));
+          requireThat(input.timing !== 'after' || (current.payAfterEnabled ?? current.demo), 'This restaurant requires payment before preparation.', 422);
+          const branch = current.branches.find(row => row.id === table.branch);
+          const order = placeOrder(current, { table, session, method: input.method, timing: input.timing, key: input.key, lines: input.lines,
+            expectedTotal: input.expectedTotal, catalog: branchCatalog(current, branch), pausedMessage: orderingMessage(branch) });
+          current.audit.push({ action: 'order-placed', actor: 'guest', subject: order.id, branch: order.branch, at: order.createdAt });
+          return orderView(order);
         }
-        if (!current.assistance.some(row => row.session === session.id && !row.resolved)) {
-          current.assistance.push({ id: randomUUID(), table: table.code, tableName: table.name, branch: table.branch, session: session.id,
-            createdAt: new Date().toISOString(), resolved: false });
+        requireThat(current.assistanceEnabled !== false, 'Digital assistance is unavailable. Ask staff at the restaurant.', 403);
+        const kind = input.kind ?? 'waiter';
+        requireThat(assistanceKinds.includes(kind), 'Choose an assistance request.');
+        if (!current.assistance.some(row => row.session === session.id && (row.kind || 'waiter') === kind && !row.resolved)) {
+          limit(current, 'guest:' + session.id, 20);
+          const entry = { id: randomUUID(), kind, table: table.code, tableName: table.name, branch: table.branch, session: session.id,
+            createdAt: new Date().toISOString(), resolved: false };
+          current.assistance.push(entry);
+          current.audit.push({ action: 'guest-assistance', actor: 'guest', subject: entry.id, branch: entry.branch, at: entry.createdAt });
         }
         return { ok: true };
       }));
     } catch (error) {
       if (error instanceof InputError) return json({ error: error.message }, error.status);
       console.error(error);
-      return json({ error: 'ScanServe could not complete the request. Try again shortly.' }, 500);
+      return json({ error: 'KusinaFlow could not complete the request. Try again shortly.' }, 500);
     }
   };
 }

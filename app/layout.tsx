@@ -15,11 +15,11 @@ export const viewport: Viewport = {
   width: 'device-width',
   initialScale: 1,
   viewportFit: 'cover',
-  themeColor: '#f7f8fc'
+  themeColor: '#fffaf4'
 };
 
 export default function Layout({ children }: { children: ReactNode }) {
-  return <html lang="en">
-    <body>{children}<Script src="/app.js" type="module" strategy="afterInteractive" /></body>
+  return <html lang="en" suppressHydrationWarning>
+    <body>{children}<Script src="/theme.js" strategy="beforeInteractive" /><Script src="/app.js" type="module" strategy="afterInteractive" /></body>
   </html>;
 }

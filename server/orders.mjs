@@ -14,7 +14,7 @@ export function clean(value, max = 160) {
 
 export const roles = ['admin', 'kitchen', 'service'];
 export const transitions = {
-  received: { confirmed: ['admin', 'kitchen'], rejected: ['admin', 'kitchen'], cancelled: ['admin'] },
+  received: { confirmed: ['admin', 'kitchen'], preparing: ['admin', 'kitchen'], rejected: ['admin', 'kitchen', 'service'], cancelled: ['admin'] },
   confirmed: { preparing: ['admin', 'kitchen'], cancelled: ['admin'] },
   preparing: { ready: ['admin', 'kitchen'] },
   ready: { served: ['admin', 'service'] },
@@ -44,18 +44,25 @@ export function makeQuote(state, lines) {
   return { items, subtotal, tax, service, total: subtotal + tax + service };
 }
 
-export function placeOrder(state, { table, session, method, key, lines, expectedTotal }) {
+export const awaitingServiceApproval = order => order.payAfter === true && !order.serviceApprovedAt
+  && order.payment.status === 'pending' && order.status === 'received';
+export const releasedToKitchen = order => order.payment.status === 'paid'
+  || (order.payAfter === true && Boolean(order.serviceApprovedAt) && !['rejected', 'cancelled'].includes(order.status));
+
+export function placeOrder(state, { table, session, method, timing, key, lines, expectedTotal, catalog = state, pausedMessage = '' }) {
   requireThat(typeof key === 'string' && /^[a-z0-9-]{16,64}$/i.test(key), 'Refresh checkout and try again.');
   const prior = state.orders.find(order => order.session === session.id && order.key === key);
   if (prior) return prior;
+  requireThat(!pausedMessage, pausedMessage, 409);
   requireThat(method === 'cash' || method === 'simulated', 'Choose a payment method.');
-  const quote = makeQuote(state, lines);
+  requireThat(timing === undefined || timing === 'now' || (timing === 'after' && method === 'cash'), 'Choose when to pay.');
+  const quote = makeQuote(catalog, lines);
   requireThat(Number.isInteger(expectedTotal) && expectedTotal === quote.total, 'Your total changed. Review the order again.', 409);
   const now = new Date().toISOString();
   const order = { ...quote, id: randomUUID(), number: state.nextNumber++, key, session: session.id,
     table: table.code, tableName: table.name, branch: table.branch,
     status: 'received', history: [{ status: 'received', at: now }], createdAt: now,
-    payment: { method, status: 'pending', paidAt: null }, splits: [] };
+    payment: { method, status: 'pending', paidAt: null }, splits: [], ...(timing === 'after' ? { payAfter: true } : {}) };
   state.orders.push(order);
   return order;
 }
@@ -63,11 +70,14 @@ export function placeOrder(state, { table, session, method, key, lines, expected
 export function updateStatus(order, role, status, reason) {
   const choices = transitions[order.status];
   requireThat(typeof status === 'string' && choices && Object.hasOwn(choices, status) && choices[status].includes(role), 'This status change is unavailable for your role or order stage.', 403);
+  if (status === 'rejected' && role === 'service') requireThat(awaitingServiceApproval(order), 'Service can decline only pay-after orders awaiting approval.', 409);
   if (status === 'rejected') requireThat(clean(reason), 'Enter a rejection reason.');
   if (status === 'completed') requireThat(['paid', 'refunded'].includes(order.payment.status), 'Record payment before completing the order.');
   if (status === 'rejected' || status === 'cancelled') requireThat(order.payment.status !== 'paid' && !order.splits.some(split => split.paid), 'Resolve payments before cancelling this order.');
+  const at = new Date().toISOString();
+  if (order.status === 'received' && status === 'preparing') order.history.push({ status: 'confirmed', at, reason: '' });
   order.status = status;
-  order.history.push({ status, at: new Date().toISOString(), reason: clean(reason) });
+  order.history.push({ status, at, reason: clean(reason) });
 }
 
 function share(total, weights) {
@@ -117,6 +127,7 @@ export function payOrder(order, actor, input, demo) {
     }
     requireThat(input.outcome === 'approve', 'Choose a simulation result.');
   } else requireThat(['admin', 'service'].includes(actor) && order.payment.method === 'cash', 'You cannot record this payment.', 403);
+  requireThat(!awaitingServiceApproval(order), 'Accept this pay-after order before recording payment.', 409);
   if (order.payment.status === 'paid') return;
   if (order.splits.length) {
     const split = order.splits.find(row => row.id === input.split);

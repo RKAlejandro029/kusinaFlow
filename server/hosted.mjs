@@ -12,6 +12,6 @@ export async function hostedApi(request) {
       status: 503, headers: { 'Cache-Control': 'no-store' }
     });
   }
-  handler ??= createApi({ store: postgresStore({ url, key }), defaultSlug, supabaseUrl: url, anonKey, origin });
+  handler ??= createApi({ store: postgresStore({ url, key }), defaultSlug, supabaseUrl: url, anonKey, adminKey: key, origin });
   return handler(request);
 }
