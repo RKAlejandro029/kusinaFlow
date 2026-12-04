@@ -189,7 +189,7 @@ async function guestPage(slug, code) {
     list.querySelectorAll('img').forEach(img => img.addEventListener('error', () => img.remove(), { once: true }));
     document.querySelectorAll('[data-category]').forEach(button => button.classList.toggle('active', button.dataset.category === category));
     const reco = document.querySelector('#recommendations');
-    reco.innerHTML = data.recommendations.length ? '<h2>AI Recommends For You</h2><p>Based on menu pairings, popularity, and promotions.</p><div class="actions">'
+    reco.innerHTML = data.recommendations.length ? '<h2>Goes well with your order</h2><div class="actions">'
       + data.recommendations.map(item => '<button class="button light" data-item="' + esc(item.id) + '">' + esc(item.name) + '</button>').join('') + '</div>' : '';
   }
   function showMenu() {

@@ -1,0 +1,52 @@
+diff --git a/public/app.js b/public/app.js
+--- a/public/app.js
++++ b/public/app.js
+@@ -322,7 +322,7 @@
+         + (item.dietary ? '<small>' + esc(item.dietary) + '</small>' : '') + '</div><div class="dish-action"><strong class="dish-price">' + currency(item.price) + '</strong>'
+         + (!item.available ? '<span class="sold-out"><span data-copy="Sold out">Sold out</span></span>' : data.orderingMessage ? '' : '<button class="button light" '
+           + (item.options.length ? 'data-item' : 'data-quick-add') + '="' + esc(item.id) + '" aria-label="'
+-          + (item.options.length ? 'Customize and add ' : 'Add ') + esc(item.name) + '">+ Add</button>') + '</div></article>';
++          + (item.options.length ? 'Customize and add ' : 'Add ') + esc(item.name) + '">' + ui('+ Add') + '</button>') + '</div></article>';
+     };
+     const groups = new Map(data.categories.map(row => [row.id, { name: row.name, items: [] }]));
+     groups.set('', { name: 'More dishes', items: [] });
+@@ -337,12 +337,12 @@
+       button.setAttribute('aria-pressed', String(selected));
+     });
+     const reco = document.querySelector('#recommendations');
+-    reco.innerHTML = !data.orderingMessage && data.recommendations.length ? '<h2>AI Recommends For You</h2><p>Based on menu pairings, popularity, and promotions.</p><div class="actions">'
++    reco.innerHTML = !data.orderingMessage && data.recommendations.length ? '<h2>' + ui('Goes well with your order') + '</h2><div class="actions">'
+       + data.recommendations.map(item => '<button class="button light" data-item="' + esc(item.id) + '">' + esc(item.name) + '</button>').join('') + '</div>' : '';
+   }
+   function showMenu() {
+     content.innerHTML = '<div class="menu-tools"><label class="search">' + icon('search') + '<span class="sr-only"><span data-copy="Search the menu">Search the menu</span></span><input id="search" type="search" placeholder="Search the menu" data-copy-placeholder="Search the menu" value="' + esc(search) + '"></label>'
+-      + '<div class="chips">' + [{ id: '', name: 'All dishes' }, ...data.categories].map(row => '<button data-category="' + esc(row.id) + '">' + esc(row.name) + '</button>').join('') + '</div></div>'
++      + '<div class="chips">' + [{ id: '', name: 'All dishes' }, ...data.categories].map(row => '<button data-category="' + esc(row.id) + '">' + (row.id ? esc(row.name) : ui('All dishes')) + '</button>').join('') + '</div></div>'
+       + '<div id="menu-list"></div><section id="recommendations" class="recommendations"></section><div class="cart-bar" hidden></div>';
+     document.querySelector('#search').addEventListener('input', event => { search = event.target.value; refreshMenu(); });
+     refreshMenu();
+@@ -375,10 +375,10 @@
+   function showAssistance() {
+     modal('Request assistance', '<div class="setup-list">' + Object.entries(assistanceOptions).map(([kind, label]) => {
+       const request = data.assistanceRequests?.find(row => row.kind === kind);
+-      return '<div class="line-total"><div><strong>' + label + '</strong>'
++      return '<div class="line-total"><div><strong>' + ui(label) + '</strong>'
+-        + (request ? '<p class="muted">' + (request.resolved ? 'Resolved' : 'Staff notified') + '</p>' : '')
++        + (request ? '<p class="muted">' + ui(request.resolved ? 'Resolved' : 'Staff notified') + '</p>' : '')
+         + '</div><button type="button" class="button light" data-assistance-kind="' + kind + '" aria-label="Request ' + label.toLowerCase() + '"'
+-        + (request && !request.resolved ? ' disabled' : '') + '>Request</button></div>';
++        + (request && !request.resolved ? ' disabled' : '') + '>' + ui('Request') + '</button></div>';
+     }).join('') + '</div>');
+   }
+   function customize(item) {
+diff --git a/public/i18n.js b/public/i18n.js
+--- a/public/i18n.js
++++ b/public/i18n.js
+@@ -9,6 +9,7 @@
+   "Guest views": "Mga pahina ng bisita",
+   "Search the menu": "Maghanap sa menu",
+   "All dishes": "Lahat ng pagkain",
++  "Goes well with your order": "Bagay sa order mo",
+   "Available": "May stock",
+   "Sold out": "Ubos na",
+   "+ Add": "+ Idagdag",
