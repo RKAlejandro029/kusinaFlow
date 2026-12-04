@@ -25,10 +25,10 @@ export async function api(action, input = {}, method = 'GET') {
   return data;
 }
 
-export const brand = '<a class="brand" href="/"><img src="/logo.svg" width="34" height="34" alt="">ScanServe<span>PH</span></a>';
+export const brand = '<a class="brand" href="/"><img src="/logo.svg" width="34" height="34" alt="">Kusina<span>Flow</span></a>';
 export function shell(body, right = '') {
   root.innerHTML = '<header class="top"><div class="top-inner">' + brand + '<nav aria-label="Main navigation">' + right + '</nav></div></header>' + body
-    + '<footer><span>ScanServe PH</span><span>' + (localDemo ? 'Built for Filipino restaurants.' : '<a href="/menu-photo-credits.html">Menu photo credits</a>') + '</span></footer><div class="toast" role="status" aria-live="polite"></div>';
+    + '<footer><span>KusinaFlow</span><span>' + (localDemo ? 'Built for Filipino restaurants.' : '<a href="/menu-photo-credits.html">Menu photo credits</a>') + '</span></footer><div class="toast" role="status" aria-live="polite"></div>';
 }
 let toastTimer;
 export function notify(message, error = false) {
@@ -45,11 +45,11 @@ const demoCredentials = [
 
 async function restaurantHome() {
   if (!restaurant) {
-    shell('<main class="wrap empty"><h1>ScanServe PH</h1><p>Set RESTAURANT_SLUG to the restaurant you provisioned.</p><a class="button" href="/login">Staff sign in</a></main>');
+    shell('<main class="wrap empty"><h1>KusinaFlow</h1><p>Set RESTAURANT_SLUG to the restaurant you provisioned.</p><a class="button" href="/login">Staff sign in</a></main>');
     return;
   }
   const catalog = await api('catalog');
-  document.title = catalog.name + ' | ScanServe PH';
+  document.title = catalog.name + ' | KusinaFlow';
   const sections = catalog.categories.map(category => {
     const dishes = catalog.dishes.filter(dish => dish.category === category.id);
     if (!dishes.length) return '';
@@ -400,7 +400,7 @@ async function start() {
     if (staff && error.status === 401) {
       history.replaceState(null, '', '/login?restaurant=' + encodeURIComponent(staff[1]) + '&next=' + encodeURIComponent(requestedStaff));
       authPage(false, true);
-    } else shell('<main class="wrap empty"><h1>ScanServe is unavailable</h1><p>' + esc(error.message) + '</p><a class="button" href="/">Return home</a></main>');
+    } else shell('<main class="wrap empty"><h1>KusinaFlow is unavailable</h1><p>' + esc(error.message) + '</p><a class="button" href="/">Return home</a></main>');
   }
 }
 queueMicrotask(start);

@@ -1,7 +1,7 @@
 {
   "id": "/",
-  "name": "ScanServe PH",
-  "short_name": "ScanServe PH",
+  "name": "KusinaFlow",
+  "short_name": "KusinaFlow",
   "description": "Scan to order and track your meal.",
   "start_url": "/",
   "scope": "/",

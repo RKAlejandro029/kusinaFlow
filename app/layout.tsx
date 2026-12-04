@@ -5,10 +5,10 @@ import './tailwind.css';
 import '../public/site.css';
 
 export const metadata: Metadata = {
-  title: 'ScanServe PH',
+  title: 'KusinaFlow',
   description: 'QR ordering and restaurant operations for Filipino restaurants.',
   icons: { icon: '/logo.svg', apple: '/app-icon-180.png' },
-  appleWebApp: { capable: true, title: 'ScanServe PH', statusBarStyle: 'default' }
+  appleWebApp: { capable: true, title: 'KusinaFlow', statusBarStyle: 'default' }
 };
 
 export const viewport: Viewport = {
