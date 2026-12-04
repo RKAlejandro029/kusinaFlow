@@ -1,4 +1,4 @@
-import { api, badge, currency, esc, labels, notify, qrURL, root, shell, time } from './app.js';
+import { api, badge, brand, currency, esc, labels, notify, qrURL, root, shell, time } from './app.js';
 
 const sections = {
   admin: ['Overview', 'Orders', 'Kitchen', 'Service', 'Menu', 'Tables', 'People', 'Payments', 'Analytics', 'Promotions', 'Settings'],
@@ -40,13 +40,33 @@ export async function staffPage(slug, view) {
   let data = await api('staff');
   const allowed = sections[data.role];
   const active = allowed.find(name => name.toLowerCase() === view) || allowed[0];
-  const title = active === 'Analytics' ? 'Sales' : active;
+  const title = active === 'Analytics' ? 'Insights' : active === 'Tables' ? 'Tables & QR' : active;
   let orderSearch = '', orderStatus = '', orderDate = '';
-  shell('<main class="wrap staff"><section class="board-title"><div><p class="overline">' + esc(data.name) + (data.demo ? ' · DEMO RESTAURANT' : '') + '</p><h1>' + title + '</h1></div><span class="role">' + esc(data.role) + '</span></section>'
-    + '<nav class="tabs" aria-label="Staff sections">' + allowed.map(name => '<a href="/staff/' + slug + '/' + name.toLowerCase() + '"' + (active === name ? ' aria-current="page"' : '') + '>' + (name === 'Analytics' ? 'Sales' : name) + '</a>').join('') + '</nav>'
-    + '<section id="staff-content"></section><dialog id="staff-dialog"></dialog></main>', '<button class="text-button" data-logout>Sign out</button>');
-  const activeTab = document.querySelector('.staff .tabs [aria-current="page"]');
-  activeTab?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+  const groups = [
+    ['Live', [['Overview', 'Today'], ['Kitchen', 'Kitchen'], ['Service', 'Floor'], ['Orders', 'Orders']]],
+    ['Manage', [['Menu', 'Menu'], ['Tables', 'Tables & QR'], ['People', 'Team'], ['Promotions', 'Promos']]],
+    ['Reports', [['Analytics', 'Insights'], ['Payments', 'Payments']]],
+    ['System', [['Settings', 'Settings']]]
+  ];
+  const sectionHref = name => '/staff/' + slug + '/' + name.toLowerCase();
+  const navigation = groups.map(([label, links]) => {
+    const visible = links.filter(([name]) => allowed.includes(name));
+    if (!visible.length) return '';
+    return '<div class="staff-console-group"><p>' + label + '</p>' + visible.map(([name, title]) =>
+      '<a href="' + sectionHref(name) + '"' + (active === name ? ' aria-current="page"' : '') + '>' + esc(title) + '</a>').join('') + '</div>';
+  }).join('');
+  shell('<main class="wrap staff staff-console"><aside class="staff-rail">' + brand.replace('href="/"', 'href="' + sectionHref(allowed[0]) + '"')
+    + '<div class="staff-context">' + esc(data.name) + (data.demo ? ' · Demo restaurant' : '') + '</div>'
+    + '<details id="staff-console-navigation"><summary>Staff navigation</summary><nav aria-label="Staff sections">' + navigation + '</nav></details>'
+    + '<div class="staff-account"><span class="role">' + esc(data.role) + '</span><button type="button" class="button light small" data-logout>Sign out</button></div></aside>'
+    + '<div class="staff-workspace"><section class="board-title"><div><h1>' + esc(title) + '</h1></div></section><section id="staff-content"></section></div>'
+    + '<dialog id="staff-dialog"></dialog></main>');
+  root.classList.add('staff-themed');
+  const staffNavigation = document.querySelector('#staff-console-navigation');
+  const desktopStaff = matchMedia('(min-width: 64rem)');
+  const syncNavigation = () => { staffNavigation.open = desktopStaff.matches; };
+  desktopStaff.addEventListener('change', syncNavigation);
+  syncNavigation();
   const content = document.querySelector('#staff-content');
   const dialog = document.querySelector('#staff-dialog');
   const branch = id => data.branches.find(row => row.id === id)?.name || id;
@@ -269,7 +289,7 @@ export async function staffPage(slug, view) {
         const link = guestUrl(d.qr);
         showModal('Table ' + esc(row.name) + ' QR', '<div class="qr-print"><img width="230" height="230" src="' + qrURL(link) + '" alt="Scannable table QR code">'
           + '<p>' + esc(data.name) + ' · Table ' + esc(row.name) + '</p><a href="' + esc(link) + '">Open table menu</a></div><div class="actions">'
-          + '<a class="button" href="' + qrURL(link) + '" download="scanserve-table-qr.svg">Download QR code</a><button class="button light" data-print>Print QR code</button></div>');
+          + '<a class="button" href="' + qrURL(link) + '" download="kusinaflow-table-qr.svg">Download QR code</a><button class="button light" data-print>Print QR code</button></div>');
       }
       if (d.print !== undefined) window.print();
       if (d.reset !== undefined) {
