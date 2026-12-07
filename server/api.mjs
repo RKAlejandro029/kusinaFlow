@@ -4,7 +4,7 @@ import { manage } from './manage.mjs';
 import { branchCatalog, orderingMessage, restaurantMenus } from './catalog.mjs';
 import { demoRestaurant } from './seed.mjs';
 import { guestCookie, publicRestaurantSlug, storedRestaurantSlug } from './restaurant-links.mjs';
-import { analytics, awaitingServiceApproval, clean, InputError, makeQuote, payOrder, placeOrder, recommendations, refundOrder, releasedToKitchen, requireThat, roles, splitOrder, transitions, updateStatus } from './orders.mjs';
+import { analytics, awaitingServiceApproval, clean, InputError, makeQuote, payOrder, placeOrder, recommendations, refundOrder, renewTestPayment, releasedToKitchen, requireThat, roles, splitOrder, transitions, updateStatus } from './orders.mjs';
 
 const staffCookie = 'scanserve_auth';
 const recoveryCookie = 'scanserve_recovery';
@@ -384,7 +384,7 @@ export function createApi({ store, origin, defaultSlug, demoEnabled = false, sup
           hasAccount: Boolean(guestAccount(state)) }, 200, !validToken ? setCookie(url, guestCookie, token, 2592000) : undefined);
       }
 
-      requireThat(post && ['session', 'quote', 'order', 'split', 'pay', 'assistance', 'bill-out', 'feedback'].includes(action), 'Action not found.', 404);
+      requireThat(post && ['session', 'quote', 'order', 'split', 'pay', 'renew-test-payment', 'assistance', 'bill-out', 'feedback'].includes(action), 'Action not found.', 404);
       requireThat(validToken, 'Open the table menu before placing an order.', 403);
       if (action === 'quote') {
         const table = findTable(state);
@@ -421,12 +421,13 @@ export function createApi({ store, origin, defaultSlug, demoEnabled = false, sup
           current.audit.push({ action: 'guest-feedback', actor: 'guest', subject: order.id, branch: order.branch, at: order.feedback.at });
           return orderView(order);
         }
-        if (action === 'split' || action === 'pay') {
+        if (action === 'split' || action === 'pay' || action === 'renew-test-payment') {
           const order = current.orders.find(row => row.id === input.id && row.table === table.code && sessions.some(s => s.id === row.session));
           requireThat(order, 'Order not found.', 404);
           const ownerSession = sessions.find(s => s.id === order.session);
           requireThat(!ownerSession.closed, 'This dining session has closed.');
           if (action === 'split') splitOrder(order, input);
+          else if (action === 'renew-test-payment') renewTestPayment(order, current.demo);
           else payOrder(order, 'guest', input, current.demo);
           return orderView(order);
         }

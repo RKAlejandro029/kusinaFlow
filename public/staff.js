@@ -4,7 +4,7 @@ import { buildSalesReport, drawSalesTrend, salesDashboard, sampleSales } from '.
 
 const sections = {
   admin: ['Overview', 'Orders', 'Kitchen', 'Service', 'Menu', 'Tables', 'People', 'Payments', 'Analytics', 'Promotions', 'Settings'],
-  kitchen: ['Kitchen', 'Orders'], service: ['Service', 'Tables', 'Orders']
+  kitchen: ['Kitchen', 'Orders'], service: ['Service', 'Orders']
 };
 const views = {
   Overview: ['Overview', 'Admin dashboard', 'Set up your restaurant and check what needs attention.'],
@@ -62,7 +62,7 @@ export async function staffPage(slug, view) {
   const basePath = '/staff/' + slug;
   const titleOf = name => isAdmin && name === 'Analytics' ? 'Insights' : data.role === 'kitchen' && name === 'Orders' ? 'Kitchen orders' : views[name]?.[1] || name;
   const summaryOf = name => data.role === 'kitchen' && name === 'Orders' ? 'Look up tickets released to the kitchen.' : views[name]?.[2] || '';
-  const resolveView = key => allowed.find(name => name.toLowerCase() === key);
+  const resolveView = key => data.role === 'service' && ['tables', 'orders'].includes(key) ? 'Service' : allowed.find(name => name.toLowerCase() === key);
   let denied = Boolean(view && !resolveView(view));
   let active = resolveView(view) || allowed[0];
   const salesSelection = { days: 7, branch: '', search: '', status: '' };
@@ -83,15 +83,19 @@ export async function staffPage(slug, view) {
     }
   });
   let orderSearch = '', orderStatus = '', orderPayment = '', orderDate = '';
+  const serviceDay = value => new Date(new Date(value).getTime() + 8 * 3600000).toISOString().slice(0, 10);
+  const serviceDate = new Intl.DateTimeFormat('en-PH', { month: 'short', day: 'numeric', timeZone: 'Asia/Manila' });
   const roleName = roleNames[data.role];
   const groups = adminGroups.map(([label, links]) => [label, links.filter(([name]) => allowed.includes(name))]).filter(([, links]) => links.length);
   const sectionLabel = (name, label) => !isAdmin && name === 'Tables' ? 'Tables' : label;
-  const sidebar = '<aside class="staff-rail"><div class="staff-console-brand"><a class="brand" href="' + basePath + '"><img src="/logo.svg" width="48" height="48" alt=""><span>Kusina<b>Flow</b></span></a></div>'
+  const sidebar = '<aside class="staff-rail"><div class="staff-console-brand"><a class="brand" aria-label="KusinaFlow" href="' + basePath + '"><img src="/logo.svg" width="48" height="48" alt=""><span>Kusina<b>Flow</b></span></a>'
+    + (data.role === 'service' ? '' : '<button class="rail-toggle" type="button" aria-label="Collapse sidebar" title="Collapse sidebar" aria-expanded="true">' + adminIcon('M14 6l-6 6 6 6') + '</button>') + '</div>'
     + '<div class="staff-context"><strong id="staff-context-name">' + esc(data.name) + '</strong><div id="staff-report-branch"></div></div>'
     + '<details id="staff-console-navigation"><summary><span data-copy="Staff navigation">Staff navigation</span></summary><nav aria-label="' + roleName + ' sections">' + groups.map(([label, links]) =>
       '<div class="staff-console-group"><p>' + ui(label) + '</p>' + links.map(([name, title, path]) => '<a href="' + basePath + '/' + name.toLowerCase()
-        + '" data-staff-section="' + name + '">' + adminIcon(path) + ui(sectionLabel(name, title)) + '<span class="staff-nav-count" hidden></span></a>').join('') + '</div>').join('')
-    + '</nav></details><div class="staff-account"><span class="staff-avatar" aria-hidden="true">' + roleName[0] + '</span><strong>' + roleName
+        + '" data-staff-section="' + name + '" title="' + esc(sectionLabel(name, title)) + '" aria-label="' + esc(sectionLabel(name, title)) + '">' + adminIcon(path) + '<span class="staff-nav-label">' + ui(sectionLabel(name, title)) + '</span><span class="staff-nav-count" hidden></span></a>').join('') + '</div>').join('')
+    + '</nav></details>'
+    + '<div class="staff-account"><span class="staff-avatar" aria-hidden="true">' + roleName[0] + '</span><strong>' + roleName
     + '</strong><div class="staff-account-actions"><button type="button" class="button light small" data-logout aria-label="Sign out" data-copy-aria-label="Sign out" title="Sign out" data-copy-title="Sign out">'
     + adminIcon('M10 4h9v16h-9M4 12h11m-4-4 4 4-4 4') + '</button></div></div></aside>';
   shell('<main class="wrap staff staff-console" data-role="' + esc(data.role) + '">' + sidebar
@@ -100,7 +104,53 @@ export async function staffPage(slug, view) {
     + '<p class="connection-notice" id="staff-connection" role="status" hidden></p>'
     + '<section id="staff-content"></section></div><dialog id="staff-dialog" aria-labelledby="staff-dialog-title"></dialog></main>');
   const staffNavigation = document.querySelector('#staff-console-navigation');
+  if (data.role === 'service') staffNavigation.hidden = true;
   const desktopStaff = matchMedia('(min-width: 64rem)');
+  const consoleRoot = root.querySelector('.staff-console');
+  const railToggle = root.querySelector('.rail-toggle');
+  consoleRoot.dataset.sidebarMotion = 'on';
+  let railCollapsed = false;
+  let railAnimations = [];
+  try { railCollapsed = localStorage.getItem('kusinaflow-rail-collapsed') === 'true'; } catch { /* Storage may be blocked. */ }
+  const syncRail = () => {
+    const collapsed = railCollapsed && desktopStaff.matches && data.role !== 'service';
+    consoleRoot.classList.toggle('rail-collapsed', collapsed);
+    if (railToggle) {
+      railToggle.setAttribute('aria-expanded', String(!collapsed));
+      railToggle.setAttribute('aria-label', collapsed ? 'Expand sidebar' : 'Collapse sidebar');
+      railToggle.title = collapsed ? 'Expand sidebar' : 'Collapse sidebar';
+    }
+  };
+  railToggle?.addEventListener('click', () => {
+    railAnimations.forEach(animation => animation.cancel());
+    railAnimations = [];
+    railCollapsed = !railCollapsed;
+    try { localStorage.setItem('kusinaflow-rail-collapsed', String(railCollapsed)); } catch { /* Keep the session preference. */ }
+    syncRail();
+    if (desktopStaff.matches) {
+      const opening = !railCollapsed;
+      const easing = 'cubic-bezier(.16,1,.3,1)';
+      const links = [...staffNavigation.querySelectorAll('[data-staff-section]')];
+      links.forEach((link, index) => {
+        const delay = opening ? Math.min(index * 18, 144) : 0;
+        railAnimations.push(link.animate([
+          { transform: opening ? 'translateX(-18px)' : 'translateX(0)', opacity: opening ? 0 : 1 },
+          { transform: 'translate(0,0)', opacity: 1 }
+        ], { duration: opening ? 360 : 180, delay, easing, fill: 'backwards' }));
+        const icon = link.querySelector('svg');
+        if (icon) railAnimations.push(icon.animate([
+            { transform: opening ? 'rotate(-360deg)' : 'rotate(0deg)' },
+          { transform: opening ? 'rotate(0deg) scale(1)' : 'rotate(360deg) scale(1)' }
+        ], { duration: opening ? 1300 : 1100, delay, easing: 'cubic-bezier(.45,0,.2,1)', fill: 'backwards' }));
+      });
+      railAnimations.push(railToggle.querySelector('svg').animate([
+        { transform: opening ? 'rotate(180deg)' : 'rotate(0deg)' },
+        { transform: opening ? 'rotate(720deg)' : 'rotate(540deg)' }
+      ], { duration: 1300, easing: 'cubic-bezier(.45,0,.2,1)' }));
+    }
+  });
+  desktopStaff.addEventListener('change', syncRail);
+  syncRail();
   const reportBranch = document.querySelector('#staff-report-branch');
   root.classList.add('staff-console-root');
   const theme = root.querySelector('.top [data-theme-toggle]');
@@ -245,7 +295,7 @@ export async function staffPage(slug, view) {
     showModal(title, '<form data-form="' + type + '" data-id="' + esc(id) + '">' + input
       + (type === 'settings' || type === 'menu-item' ? '<aside class="configuration-preview"><strong>Applies after saving</strong><p>New quotes use these values. Placed orders keep their recorded totals.</p>'
         + '<p id="configuration-preview"></p></aside>' : '')
-      + '<button class="button">' + ({ 'table-ready': 'Confirm table ready', 'flag-kitchen': 'Send issue', 'resolve-kitchen': 'Confirm resolution',
+      + '<button class="button">' + ({ 'table-ready': 'Clear table', 'flag-kitchen': 'Send issue', 'resolve-kitchen': 'Confirm resolution',
         'menu-item': 'Save dish', 'reassign-serving': 'Save assignment' }[type] || 'Save ' + type) + '</button><p class="feedback" role="status"></p></form>');
     const editor = dialog.querySelector('form');
     const preview = editor.querySelector('#configuration-preview');
@@ -319,8 +369,9 @@ export async function staffPage(slug, view) {
     const waiting = order.status === 'received' && order.kitchenReleased
       ? Math.max(0, Math.floor((Date.now() - Date.parse(order.serviceApprovedAt || order.payment.paidAt || order.createdAt)) / 60000)) : null;
     const servingWait = order.status === 'ready' && ready ? Math.max(0, Math.floor((Date.now() - Date.parse(ready.at)) / 60000)) : null;
-    return '<article class="ticket"><div class="order-head"><div><p class="overline">' + esc(branch(order.branch)) + ' · ' + time(order.createdAt) + '</p><h3>Table ' + esc(order.tableName) + ' <small>#' + order.number + '</small></h3></div>' + badge(order.status) + '</div>'
-      + (minutes === null ? '' : '<p class="' + (delayed ? 'attention' : 'muted') + '">Prep time · ' + minutes + ' min' + (delayed ? ' · delayed' : '') + '</p>')
+    return '<article class="ticket"><div class="order-head"><div><p class="ticket-context">' + esc(branch(order.branch)) + ' · ' + time(order.createdAt) + '</p><h3>Table ' + esc(order.tableName) + ' <small>#' + order.number + '</small></h3></div>' + badge(order.status) + '</div>'
+      + (active === 'Service' && !['completed', 'rejected', 'cancelled'].includes(order.status) && serviceDay(order.createdAt) < serviceDay(Date.now()) ? '<p class="carryover">Unfinished from ' + esc(serviceDate.format(new Date(order.createdAt))) + '</p>' : '')
+      + (active === 'Service' || minutes === null ? '' : '<p class="' + (delayed ? 'attention' : 'muted') + '">Prep time · ' + minutes + ' min' + (delayed ? ' · delayed' : '') + '</p>')
       + (waiting === null ? '' : '<p class="' + (waiting >= data.targetMinutes ? 'attention' : 'muted') + '">Waiting · ' + waiting + ' min</p>')
       + (order.kitchenIssue && !order.kitchenIssue.resolvedAt ? '<p class="attention">Kitchen issue · ' + esc(order.kitchenIssue.reason) + '</p>' : '')
       + (order.orderNote ? '<p class="attention">Whole-order note · ' + esc(order.orderNote) + '</p>' : '')
@@ -339,7 +390,7 @@ export async function staffPage(slug, view) {
       + (active === 'Kitchen' ? '' : '<p>' + (order.payAfter ? 'Pay after' : 'Payment') + ' · ' + currency(order.total) + ' ' + badge(order.payment.status) + '</p>')
       + (order.payment.method === 'simulated' ? '<p class="muted">QR Ph test order</p>' : '')
       + (order.payAfter && order.status === 'served' && order.payment.status === 'pending' ? '<p class="muted">Record full payment to complete this order.</p>' : '')
-      + (servingWait !== null && active !== 'Kitchen' ? '<p class="muted">Ready for ' + servingWait + ' min · '
+      + (servingWait !== null && active !== 'Kitchen' ? '<p class="muted">Ready for ' + (servingWait >= 1440 ? Math.floor(servingWait / 1440) + 'd' : servingWait >= 60 ? Math.floor(servingWait / 60) + 'h ' + servingWait % 60 + 'm' : servingWait + ' min') + ' · '
         + esc(order.servingAssignment === 'mine' ? 'Assigned to you' : order.servingAssignee || (order.servingAssignment === 'claimed' ? 'Claimed by another waiter' : 'Unassigned')) + '</p>' : '')
       + orderActions(order) + '</article>';
   }
@@ -369,6 +420,22 @@ export async function staffPage(slug, view) {
     const results = document.querySelector('#order-results');
     results.innerHTML = found.length ? '<div class="ticket-grid">' + found.map(ticket).join('') + '</div>' : empty('No orders match these filters. New orders will appear here.');
   }
+  let serviceOrderLookupOpen = false;
+  function orderLookup() {
+    return '<div class="filters"><label><span data-copy="Find an order">Find an order</span><input type="search" id="order-search" placeholder="Order number or table" data-copy-placeholder="Order number or table"></label>'
+      + select('order-status', 'Preparation', [['', 'Any status'], ...Object.entries(labels).filter(([key]) => !['paid', 'failed', 'pending', 'refunded'].includes(key))], orderStatus)
+      + (data.role === 'kitchen' ? '' : select('order-payment', 'Payment', [['', 'Any payment'], ['pending', 'Awaiting payment'], ['paid', 'Paid'], ['refunded', 'Refunded'], ['failed', 'Failed']], orderPayment))
+      + '<label><span data-copy="Order date (PH time)">Order date (PH time)</span><input type="date" id="order-date" value="' + esc(orderDate) + '"></label></div><div id="order-results"></div>';
+  }
+  function bindOrderLookup() {
+    document.querySelector('#order-search').value = orderSearch;
+    document.querySelector('#order-search').oninput = e => { orderSearch = e.target.value; orderResults(); };
+    document.querySelector('[name="order-status"]').onchange = e => { orderStatus = e.target.value; orderResults(); };
+    const paymentFilter = document.querySelector('[name="order-payment"]');
+    if (paymentFilter) paymentFilter.onchange = e => { orderPayment = e.target.value; orderResults(); };
+    document.querySelector('#order-date').onchange = e => { orderDate = e.target.value; orderResults(); };
+    orderResults();
+  }
   const balanceDue = order => order.splits.length ? order.splits.filter(share => !share.paid).reduce((sum, share) => sum + share.amount, 0) : order.total;
   const openOrders = orders => orders.filter(order => !['completed', 'rejected', 'cancelled'].includes(order.status));
   function assistanceActions(entry) {
@@ -377,16 +444,31 @@ export async function staffPage(slug, view) {
       + command('assist', entry.id, 'Resolve request') + '</div>';
   }
   function serviceTableMap() {
-    return toolbar('Table map') + (data.tables.length ? data.branches.map(location => {
+    const tableCount = predicate => data.tables.filter(predicate).length;
+    const helpCount = tableCount(row => data.assistance.some(request => request.table === row.code && request.kind !== 'bill'));
+    const billCount = tableCount(row => data.assistance.some(request => request.table === row.code && request.kind === 'bill'));
+    const readyCount = tableCount(row => openOrders(data.orders.filter(order => order.table === row.code)).some(order => !(order.kitchenIssue && !order.kitchenIssue.resolvedAt)
+      && (order.status === 'ready' || (order.status === 'preparing' && order.kitchenReleased && order.items.some(item => item.readyAt)))));
+    const freeCount = tableCount(row => row.active && !data.sessions.some(session => session.table === row.code) && !openOrders(data.orders.filter(order => order.table === row.code)).length);
+    return '<div class="floor-header"><div><h2>Tables</h2><p class="table-map-intro">Select a table to see its orders and requests.</p></div><span class="floor-count">' + data.tables.length + ' tables</span></div>'
+      + '<div class="floor-summary" aria-label="Floor overview">' + [[helpCount, 'Need service'], [readyCount, 'Ready to serve'], [billCount, 'Checkout requests'], [freeCount, 'Empty tables']].map(([count, label]) => '<div><strong>' + count + '</strong><span>' + label + '</span></div>').join('') + '</div>'
+      + '<div class="table-map-legend" aria-label="Table status colors"><span data-state="help">Needs service</span><span data-state="ready">Ready to serve</span><span data-state="bill">Checkout requested</span><span data-state="open">Occupied</span><span data-state="free">Empty</span></div>'
+      + (data.tables.length ? data.branches.map(location => {
       const tiles = data.tables.filter(row => row.branch === location.id).map(row => {
         const requests = data.assistance.filter(entry => entry.table === row.code);
         const active = data.sessions.some(session => session.table === row.code);
         const orders = openOrders(data.orders.filter(order => order.table === row.code));
         const cashDue = orders.filter(order => order.payment.status === 'pending' && order.payment.method === 'cash').reduce((sum, order) => sum + balanceDue(order), 0);
-        const state = !row.active ? 'disabled' : requests.some(entry => entry.kind !== 'bill') ? 'help' : requests.length ? 'bill' : active ? 'open' : 'free';
-        const label = { disabled: 'Disabled', help: 'Needs help', bill: 'Bill requested', open: 'Open', free: 'Free' }[state];
-        return '<button class="table-tile" data-service-table="' + esc(row.code) + '" data-state="' + state + '"><strong>Table ' + esc(row.name)
-          + '</strong><span>' + label + '</span>' + (cashDue ? '<small>' + currency(cashDue) + ' due</small>' : '') + '</button>';
+        const help = requests.some(entry => entry.kind !== 'bill');
+        const bill = requests.some(entry => entry.kind === 'bill');
+        const ready = orders.some(order => !(order.kitchenIssue && !order.kitchenIssue.resolvedAt)
+          && (order.status === 'ready' || (order.status === 'preparing' && order.kitchenReleased && order.items.some(item => item.readyAt))));
+        const state = !row.active ? 'disabled' : help ? 'help' : ready ? 'ready' : bill ? 'bill' : active || orders.length ? 'open' : 'free';
+        const notices = [help && 'Needs service', ready && 'Ready to serve', bill && 'Checkout requested'].filter(Boolean);
+        if (!notices.length) notices.push({ disabled: 'Disabled', open: 'Occupied', free: 'Empty' }[state]);
+        return '<button class="table-tile" data-service-table="' + esc(row.code) + '" data-state="' + state + '"><span class="table-shape"><span class="table-prefix">Table</span><strong>' + esc(row.name)
+          + '</strong></span><span class="table-tile-notices">' + notices.map(label => '<span>' + label + '</span>').join('')
+          + '</span>' + (cashDue ? '<small>' + currency(cashDue) + ' due</small>' : '') + '</button>';
       });
       return tiles.length ? '<section class="table-map-branch"><h3>' + esc(location.name) + '</h3><div class="table-map-grid">' + tiles.join('') + '</div></section>' : '';
     }).join('') : empty('No tables are configured.'));
@@ -396,46 +478,46 @@ export async function staffPage(slug, view) {
     if (!row) return;
     const sessions = data.sessions.filter(session => session.table === code);
     const orders = openOrders(data.orders.filter(order => order.table === code));
+    const requests = data.assistance.filter(entry => entry.table === code);
     showModal('Table ' + row.name, '<p class="muted">' + esc(branch(row.branch)) + ' · ' + (sessions.length ? 'Open' : row.active ? 'Free' : 'Disabled') + '</p>'
-      + '<section class="service-table-detail"><h3>Table code</h3><code>' + esc(row.code) + '</code><button class="button light" data-qr="' + esc(row.code) + '">Show table QR</button></section>'
+      + (sessions.length && row.active ? '<section class="service-table-reset" aria-label="Clear table"><div><h3>Guests have left?</h3><p>Clear this table to make it available for the next guests.</p></div><button class="button" data-edit="table-ready" data-id="' + esc(row.code) + '">Clear table</button></section>' : '')
+      + '<section class="service-table-detail"><h3>Requests</h3>' + (requests.length ? requests.map(entry => '<div class="floor-request"><strong>' + (entry.kind === 'bill' ? 'Checkout requested' : esc(assistanceLabel(entry.kind))) + '</strong><span class="muted">Requested ' + time(entry.createdAt) + '</span>'
+        + (entry.kind === 'bill' ? command('assist', entry.id, 'Dismiss request') : assistanceActions(entry)) + '</div>').join('') : empty('No active requests.')) + '</section>'
       + '<section class="service-table-detail"><h3>Current orders</h3>' + (orders.length ? orders.map(ticket).join('') : empty('No open orders for this table.')) + '</section>'
-      + '<div class="actions">' + data.assistance.filter(entry => entry.table === code && entry.kind !== 'bill').map(entry => assistanceActions(entry)).join('')
-      + (sessions.length && row.active ? edit('table-ready', row.code, 'Table ready') : '') + '</div>');
+      + '<div class="service-table-qr"><button class="button light small" data-qr="' + esc(row.code) + '">Show table QR</button></div>');
     dialog.dataset.serviceTable = row.code;
   }
   function service() {
-    const ready = data.orders.filter(order => ['ready', 'served'].includes(order.status));
-    const partiallyReady = data.orders.filter(order => order.status === 'preparing' && order.kitchenReleased && order.items.some(line => line.readyAt)
-      && !(order.kitchenIssue && !order.kitchenIssue.resolvedAt));
-    const partialTickets = partiallyReady.map(order => '<article class="ticket"><h3>Table ' + esc(order.tableName) + ' <small>#' + order.number + '</small></h3>'
-      + '<ul class="ticket-lines">' + order.items.filter(line => line.readyAt).map(line => '<li>' + line.quantity + ' × ' + esc(line.name) + '</li>').join('') + '</ul></article>').join('');
-    const issues = data.orders.filter(order => order.kitchenIssue && !order.kitchenIssue.resolvedAt && !['ready', 'served'].includes(order.status));
-    const needsApproval = data.orders.filter(order => order.awaitingServiceApproval);
-    const awaiting = data.orders.filter(order => order.payment.method === 'cash' && order.payment.status === 'pending'
-      && !issues.includes(order)
-      && !order.awaitingServiceApproval && !['ready', 'served', 'rejected', 'cancelled'].includes(order.status));
-    const requests = data.assistance.filter(row => row.kind === 'bill').flatMap(row => {
-      const order = data.orders.find(candidate => candidate.id === row.orderId);
-      if (!order || order.payment.status !== 'pending') return [];
-      const due = balanceDue(order);
-      return [[esc(row.tableName), '#' + order.number, currency(due), time(row.createdAt), orderActions(order)
-        + command('assist', row.id, 'Dismiss request')]];
-    });
-    return (needsApproval.length ? toolbar('Pay-after orders to review') + '<div class="ticket-grid">' + needsApproval.map(ticket).join('') + '</div>' : '')
-      + (issues.length ? toolbar('Kitchen issues') + '<div class="ticket-grid">' + issues.map(ticket).join('') + '</div>' : '')
-      + serviceTableMap() + toolbar('Bill out requests') + table(['Table', 'Order', 'Balance due', 'Requested', 'Actions'], requests, 'No open bill requests.')
-      + toolbar('Awaiting cash payment')
-      + (awaiting.length ? '<div class="ticket-grid">' + awaiting.map(ticket).join('') + '</div>' : empty('No orders awaiting payment.'))
-      + toolbar('Assistance requests') + table(['Table', 'Branch', 'Request', 'Requested', 'Action'], data.assistance.filter(row => row.kind !== 'bill').map(row =>
-        [esc(row.tableName), esc(branch(row.branch)), assistanceLabel(row.kind), time(row.createdAt), assistanceActions(row)]), 'No open requests for assistance.')
-      + (partialTickets ? toolbar('Ready items · Other dishes still preparing') + '<div class="ticket-grid">' + partialTickets + '</div>' : '')
-      + toolbar('Ready and served') + (ready.length ? '<div class="ticket-grid">' + ready.map(ticket).join('') + '</div>' : empty('No orders are ready to serve.'))
-      + toolbar('Occupied tables') + table(['Table', 'Guests', 'Orders', 'Action'], data.tables.flatMap(row => {
-        const sessions = data.sessions.filter(session => session.table === row.code);
-        if (!sessions.length) return [];
-        return [[esc(row.name), sessions.length, data.orders.filter(order => sessions.some(session => session.id === order.session)).length,
-          row.active ? edit('table-ready', row.code, 'Table ready') : 'Disabled']];
-      }), 'Active guest sessions will appear here.');
+    const current = openOrders(data.orders).sort((a, b) => Date.parse(a.createdAt) - Date.parse(b.createdAt));
+    const issues = current.filter(order => order.kitchenIssue && !order.kitchenIssue.resolvedAt);
+    const ready = current.filter(order => order.status === 'ready' && !issues.includes(order));
+    const served = current.filter(order => order.status === 'served' && !issues.includes(order));
+    const approval = current.filter(order => order.awaitingServiceApproval);
+    const awaiting = current.filter(order => order.payment.method === 'cash' && order.payment.status === 'pending'
+      && !issues.includes(order) && !order.awaitingServiceApproval && !['ready', 'served'].includes(order.status));
+    const partial = current.filter(order => order.status === 'preparing' && order.kitchenReleased && order.items.some(line => line.readyAt) && !issues.includes(order));
+    const assistance = data.assistance.filter(row => row.kind !== 'bill');
+    const bills = data.assistance.filter(row => row.kind === 'bill' && current.some(order => order.id === row.orderId && order.payment.status === 'pending'));
+    const earlier = current.filter(order => serviceDay(order.createdAt) < serviceDay(Date.now())).length;
+    const section = (title, count, body, kind = '') => count ? '<section class="service-task-section" data-kind="' + kind + '"><div class="service-section-title"><h3>' + title + '</h3><span>' + count + '</span></div>' + body + '</section>' : '';
+    const tickets = orders => '<div class="service-ticket-list">' + orders.map(ticket).join('') + '</div>';
+    const request = entry => '<article class="service-request-row"><div><strong>Table ' + esc(entry.tableName) + '</strong><p>' + (entry.kind === 'bill' ? 'Checkout requested' : esc(assistanceLabel(entry.kind)))
+      + '</p><small>' + (serviceDay(entry.createdAt) < serviceDay(Date.now()) ? esc(serviceDate.format(new Date(entry.createdAt))) + ' · ' : '') + time(entry.createdAt) + '</small></div><div>'
+      + (entry.kind === 'bill' ? '<button class="button light small" data-service-table="' + esc(entry.table) + '">View bill</button>' : assistanceActions(entry)) + '</div></article>';
+    const tasks = section('Ready to serve', ready.length, tickets(ready), 'ready')
+      + section('Guests need help', assistance.length, assistance.map(request).join(''), 'help')
+      + section('Checkout requests', bills.length, bills.map(request).join(''), 'bill')
+      + section('Review pay-after orders', approval.length, tickets(approval))
+      + section('Collect cash', awaiting.length, tickets(awaiting))
+      + section('Kitchen needs attention', issues.length, tickets(issues))
+      + section('Some dishes are ready', partial.length, tickets(partial));
+    return '<div class="service-shift"><div><h2>Today’s service</h2><p>' + esc(new Intl.DateTimeFormat('en-PH', { weekday: 'long', month: 'long', day: 'numeric', timeZone: 'Asia/Manila' }).format(Date.now())) + ' · Philippine time</p></div>'
+      + (earlier ? '<span class="carryover">' + earlier + ' unfinished order' + (earlier === 1 ? '' : 's') + ' from earlier days</span>' : '') + '</div>'
+      + '<div class="service-layout"><section class="service-floor" aria-label="Restaurant tables">' + serviceTableMap() + '</section>'
+      + '<section class="service-tasks" aria-label="Service tasks"><div class="service-queue-heading"><h2>Needs action</h2><span>Oldest first in each group</span></div>'
+      + (tasks || '<div class="service-clear"><h3>' + (served.length ? 'No new requests' : 'You’re caught up') + '</h3><p>' + (served.length ? 'Served orders awaiting completion are listed below.' : 'New requests and ready orders will appear here.') + '</p></div>') + '</section></div>'
+      + section('Served · Finish these orders', served.length, tickets(served), 'served')
+      + (data.role === 'service' ? '<details class="service-order-lookup"' + (serviceOrderLookupOpen ? ' open' : '') + '><summary>Find an order</summary><p class="muted">Search current and past orders by table, status, or date.</p>' + orderLookup() + '</details>' : '');
   }
   function menu() {
     const selected = data.menus.find(row => row.id === selectedMenu);
@@ -518,27 +600,36 @@ export async function staffPage(slug, view) {
       'Guest ratings appear here after feedback is submitted.');
   }
   function render() {
+    content.classList.toggle('service-content', active === 'Service' && !denied);
     if (denied) {
       content.innerHTML = '<section class="empty"><h2><span data-copy="Permission denied">Permission denied</span></h2><p><span data-copy="Your staff role can’t open this page.">Your staff role can’t open this page.</span></p><a class="button" href="/staff/' + slug + '"><span data-copy="Return to your staff dashboard">Return to your staff dashboard</span></a></section>';
       return;
     }
     if (active === 'Orders') {
       if (!document.querySelector('#order-results')) {
-        content.innerHTML = '<div class="filters"><label><span data-copy="Find an order">Find an order</span><input type="search" id="order-search" placeholder="Order number or table" data-copy-placeholder="Order number or table"></label>'
-          + select('order-status', 'Preparation', [['', 'Any status'], ...Object.entries(labels).filter(([key]) => !['paid', 'failed', 'pending', 'refunded'].includes(key))], orderStatus)
-          + (data.role === 'kitchen' ? '' : select('order-payment', 'Payment', [['', 'Any payment'], ['pending', 'Awaiting payment'], ['paid', 'Paid'], ['refunded', 'Refunded'], ['failed', 'Failed']], orderPayment))
-          + '<label><span data-copy="Order date (PH time)">Order date (PH time)</span><input type="date" id="order-date" value="' + esc(orderDate) + '"></label></div><div id="order-results"></div>';
-        document.querySelector('#order-search').value = orderSearch;
-        document.querySelector('#order-search').oninput = e => { orderSearch = e.target.value; orderResults(); };
-        document.querySelector('[name="order-status"]').onchange = e => { orderStatus = e.target.value; orderResults(); };
-        const paymentFilter = document.querySelector('[name="order-payment"]');
-        if (paymentFilter) paymentFilter.onchange = e => { orderPayment = e.target.value; orderResults(); };
-        document.querySelector('#order-date').onchange = e => { orderDate = e.target.value; orderResults(); };
+        content.innerHTML = orderLookup();
+        bindOrderLookup();
       }
       orderResults(); return;
     }
     if (active === 'Kitchen') content.innerHTML = kitchen();
-    if (active === 'Service') content.innerHTML = service();
+    if (active === 'Service') {
+      const existingLookup = content.querySelector('.service-order-lookup');
+      const lookupFocus = existingLookup?.contains(document.activeElement) ? document.activeElement : null;
+      content.innerHTML = service();
+      if (data.role === 'service') {
+        let lookup = content.querySelector('.service-order-lookup');
+        if (existingLookup) {
+          lookup.replaceWith(existingLookup);
+          lookup = existingLookup;
+          orderResults();
+          lookupFocus?.focus({ preventScroll: true });
+        } else {
+          lookup.addEventListener('toggle', () => { serviceOrderLookupOpen = lookup.open; });
+          bindOrderLookup();
+        }
+      }
+    }
     if (active === 'Menu') content.innerHTML = menu();
     if (active === 'Tables') content.innerHTML = tables();
     if (active === 'Overview') content.innerHTML = overview();
@@ -563,7 +654,7 @@ export async function staffPage(slug, view) {
   function editForm(type, id) {
     if (type === 'table-ready') {
       const row = data.tables.find(table => table.code === id);
-      if (row) form(type, 'Mark Table ' + row.name + ' ready',
+      if (row) form(type, 'Clear Table ' + row.name + ' for next guests',
         '<p>Confirm that all guests have left and the table is clean. KusinaFlow will check orders, payments, and requests before closing the visit.</p>'
         + '<input type="hidden" name="visit" value="' + (row.visit || 0) + '">', id);
       return;
@@ -660,6 +751,9 @@ export async function staffPage(slug, view) {
   }
   let refreshId = 0;
   let viewIsStale = false;
+  dialog.addEventListener('close', () => {
+    if (viewIsStale && !denied) { render(); viewIsStale = false; }
+  });
   function showConnectionProblem(message) {
     const connection = document.querySelector('#staff-connection');
     live.hidden = true;
@@ -694,17 +788,29 @@ export async function staffPage(slug, view) {
     }
     if (active === 'Service' && !denied) {
       const previouslyReady = new Set(data.orders.filter(order => order.status === 'ready').map(order => order.id));
+      const newlyReady = next.orders.filter(order => order.status === 'ready' && !previouslyReady.has(order.id));
+      if (newlyReady.length) notify(newlyReady.length === 1 ? 'Food is ready for Table ' + newlyReady[0].tableName + '.' : newlyReady.length + ' orders are ready to serve.');
       const recalled = next.orders.filter(order => previouslyReady.has(order.id) && order.status === 'preparing');
       if (recalled.length) notify(recalled.length === 1 ? 'Table ' + recalled[0].tableName + ' is back in the kitchen.' : recalled.length + ' orders returned to the kitchen.');
     }
-    viewIsStale ||= JSON.stringify(next) !== JSON.stringify(data);
+    const changed = JSON.stringify(next) !== JSON.stringify(data);
+    viewIsStale ||= changed;
     data = next;
     updateStaffContext();
     const focusedTable = document.activeElement?.dataset.serviceTable;
+    const focusedAction = document.activeElement?.closest('[data-task]');
+    const taskFocus = focusedAction ? { ...focusedAction.dataset } : null;
+    if (changed && dialog.open && dialog.dataset.serviceTable && !dialog.querySelector('button:disabled')) {
+      const scroll = dialog.scrollTop;
+      showServiceTable(dialog.dataset.serviceTable);
+      dialog.scrollTop = scroll;
+      if (taskFocus) [...dialog.querySelectorAll('[data-task]')].find(button => button.dataset.task === taskFocus.task && button.dataset.id === taskFocus.id && button.dataset.status === taskFocus.status)?.focus({ preventScroll: true });
+    }
     if (manual || (!denied && (viewIsStale || active === 'Kitchen') && !dialog.open
-      && (focusedTable || (!content.contains(document.activeElement) && !reportBranch?.contains(document.activeElement))))) {
+      && (active === 'Service' || active === 'Kitchen' && !document.activeElement?.matches('select,input,textarea') || focusedTable || (!content.contains(document.activeElement) && !reportBranch?.contains(document.activeElement))))) {
       render();
       if (focusedTable) content.querySelector('[data-service-table="' + CSS.escape(focusedTable) + '"]')?.focus({ preventScroll: true });
+      else if (taskFocus) [...content.querySelectorAll('[data-task]')].find(button => button.dataset.task === taskFocus.task && button.dataset.id === taskFocus.id && button.dataset.status === taskFocus.status)?.focus({ preventScroll: true });
       viewIsStale = false;
     }
   }

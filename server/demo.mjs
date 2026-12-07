@@ -14,7 +14,7 @@ export async function createDemo({ path = new URL('../data/demo.sqlite', import.
   const store = sqliteStore(path instanceof URL ? path : String(path));
   await seedDemo(store);
   const api = createApi({ store, origin, demoEnabled: true, demoSecret: randomBytes(32) });
-  const assets = { '/app.js': 'text/javascript', '/staff.js': 'text/javascript', '/site.css': 'text/css', '/logo.svg': 'image/svg+xml' };
+  const assets = { '/app.js': 'text/javascript', '/staff.js': 'text/javascript', '/sync.js': 'text/javascript', '/i18n.js': 'text/javascript', '/sales.js': 'text/javascript', '/site.css': 'text/css', '/logo.svg': 'image/svg+xml' };
   const document = await readFile(new URL('../server/shell.html', import.meta.url));
   const server = createServer(async (req, res) => {
     try {

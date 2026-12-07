@@ -62,7 +62,7 @@ export function placeOrder(state, { table, session, method, timing, key, lines, 
   const order = { ...quote, id: randomUUID(), number: state.nextNumber++, key, session: session.id,
     table: table.code, tableName: table.name, branch: table.branch,
     status: 'received', history: [{ status: 'received', at: now }], createdAt: now,
-    payment: { method, status: 'pending', paidAt: null }, splits: [], ...(timing === 'after' ? { payAfter: true } : {}) };
+    payment: { method, status: 'pending', paidAt: null, ...(method === 'simulated' ? { testExpiresAt: new Date(Date.now() + 15 * 60000).toISOString() } : {}) }, splits: [], ...(timing === 'after' ? { payAfter: true } : {}) };
   state.orders.push(order);
   return order;
 }
@@ -116,10 +116,19 @@ export function splitOrder(order, input) {
   }));
 }
 
+export function renewTestPayment(order, demo) {
+  requireThat(demo && order.payment.method === 'simulated', 'Test payments are unavailable.', 403);
+  requireThat(!['rejected', 'cancelled', 'completed'].includes(order.status) && ['pending', 'failed'].includes(order.payment.status), 'This test payment cannot be renewed.', 409);
+  requireThat(!order.payment.testExpiresAt || Date.parse(order.payment.testExpiresAt) <= Date.now() || order.payment.status === 'failed', 'The current test payment is still active.', 409);
+  order.payment.status = 'pending';
+  order.payment.testExpiresAt = new Date(Date.now() + 15 * 60000).toISOString();
+}
+
 export function payOrder(order, actor, input, demo) {
   requireThat(!['rejected', 'cancelled'].includes(order.status) && order.payment.status !== 'refunded', 'This order cannot be paid.');
   if (actor === 'guest') {
     requireThat(demo && order.payment.method === 'simulated', 'Only staff can record cash payments.', 403);
+    if (order.payment.status !== 'paid') requireThat(!order.payment.testExpiresAt || Date.parse(order.payment.testExpiresAt) > Date.now(), 'This test QR has expired. Generate a new one.', 409);
     if (input.outcome === 'fail') {
       requireThat(!order.splits.some(split => split.paid) && order.payment.status !== 'paid', 'Payment has already been recorded.');
       order.payment.status = 'failed';

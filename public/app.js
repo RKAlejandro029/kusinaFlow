@@ -1,4 +1,6 @@
 import { initializeLanguage, languageControl, setCopy, ui } from './i18n.js';
+import { keepViewSynced, publishUpdate } from './sync.js';
+export { keepViewSynced } from './sync.js';
 export const root = document.querySelector('#kusinaflow') || document.querySelector('#scanserve');
 initializeLanguage(root);
 const peso = new Intl.NumberFormat('en-PH', { style: 'currency', currency: 'PHP' });
@@ -45,35 +47,8 @@ export async function api(action, input = {}, method = 'GET') {
   }
   if (!data || typeof data !== 'object') throw Object.assign(new Error('KusinaFlow could not load this request. Try again.'), { status: response.status });
   if (!response.ok) throw Object.assign(new Error(data.error || 'Request failed.'), { status: response.status });
+  if (!reading) publishUpdate();
   return data;
-}
-
-export function keepViewSynced(refresh, showProblem) {
-  let pending = false;
-  let checkAgain = false;
-  const markOffline = () => showProblem('Offline · This view is out of date.');
-  async function check(immediate = false) {
-    if (document.hidden) return;
-    if (navigator.onLine === false) { markOffline(); return; }
-    if (pending) { checkAgain ||= immediate; return; }
-    pending = true;
-    try {
-      await refresh();
-    } catch (error) {
-      showProblem('Connection lost · This view is out of date.', error);
-    } finally {
-      pending = false;
-      if (checkAgain) { checkAgain = false; void check(); }
-    }
-  }
-  window.addEventListener('offline', markOffline);
-  window.addEventListener('online', () => void check(true));
-  document.addEventListener('visibilitychange', () => {
-    if (!document.hidden) void check(true);
-  });
-  window.addEventListener('pageshow', event => { if (event.persisted) void check(true); });
-  window.setInterval(() => void check(), 3500);
-  if (navigator.onLine === false) markOffline();
 }
 
 export const brand = '<a class="brand" href="/"><img src="/logo.svg" width="34" height="34" alt=""><span>Kusina<b>Flow</b></span></a>';
@@ -553,22 +528,26 @@ async function guestPage(slug, code) {
       if ((next.visit ?? 0) !== visit) next.orderingMessage = visitEnded;
       connection.hidden = true;
       connection.textContent = '';
-      const changed = active === 'orders' && (JSON.stringify(next.orders) !== JSON.stringify(data.orders)
+      const changed = (JSON.stringify(next.orders) !== JSON.stringify(data.orders)
         || JSON.stringify(next.billRequests) !== JSON.stringify(data.billRequests)
         || JSON.stringify(next.visitOrderIds) !== JSON.stringify(data.visitOrderIds));
-      const latestChanged = changed && next.orders[0] && next.orders[0].id === data.orders[0]?.id
-        && (next.orders[0].status !== data.orders[0].status || next.orders[0].payment.status !== data.orders[0].payment.status
-          || next.orders[0].kitchenReleased !== data.orders[0].kitchenReleased);
+      const updatedOrders = next.orders.filter(order => {
+        const prior = data.orders.find(row => row.id === order.id);
+        return prior && (prior.status !== order.status || prior.payment.status !== order.payment.status || prior.kitchenReleased !== order.kitchenReleased);
+      });
       const orderingChanged = next.orderingMessage !== data.orderingMessage || next.assistanceEnabled !== data.assistanceEnabled;
       const categoriesChanged = JSON.stringify(next.categories) !== JSON.stringify(data.categories);
       const menuChanged = categoriesChanged || JSON.stringify(next.menu) !== JSON.stringify(data.menu) || JSON.stringify(next.recommendations) !== JSON.stringify(data.recommendations);
       const previousAssistance = data.assistanceRequests;
       data = next;
       if (orderingChanged) updateOrdering();
-      if (changed) showOrders();
-      if (latestChanged) notify('Order #' + next.orders[0].number + ': '
-        + (next.orders[0].payAfter && next.orders[0].kitchenReleased && next.orders[0].status === 'received'
-          ? 'Service sent your order to the kitchen.' : labels[next.orders[0].status] + ', payment ' + labels[next.orders[0].payment.status] + '.'));
+      if (changed && active === 'orders') showOrders();
+      if (updatedOrders.length) {
+        const order = updatedOrders[0];
+        notify(updatedOrders.length > 1 ? updatedOrders.length + ' orders updated. Open Your orders for details.' : 'Order #' + order.number + ': '
+          + (order.payAfter && order.kitchenReleased && order.status === 'received'
+            ? 'Service sent your order to the kitchen.' : labels[order.status] + ', payment ' + labels[order.payment.status] + '.'));
+      }
       if (active === 'menu' && categoriesChanged) {
         if (!data.categories.some(row => row.id === category)) category = '';
         const searchHadFocus = document.activeElement?.id === 'search';
@@ -659,12 +638,17 @@ async function guestPage(slug, code) {
       }
       if (d.split) splitDialog(data.orders.find(row => row.id === d.split));
       if (d.pay) {
-        const order = data.orders.find(row => row.id === d.pay);
+        let order = data.orders.find(row => row.id === d.pay);
         const share = order?.splits.find(row => row.id === d.share);
         if (!order || (d.share && !share)) return;
-        modal('QR Ph test payment', '<div class="qr-print"><img width="128" height="128" alt="Sample QR for display only" src="'
-          + qrURL('https://example.invalid/kusinaflow-qr-test') + '"><p><strong>Test QR · Display only</strong></p>'
-          + '<p>Order #' + order.number + ' · ' + currency(share?.amount ?? order.total) + '</p><p>No money will be transferred.</p></div>'
+        if (!order.payment.testExpiresAt || Date.parse(order.payment.testExpiresAt) <= Date.now() || order.payment.status === 'failed') {
+          order = await api('renew-test-payment', { id: order.id }, 'POST');
+          upsertOrder(order);
+        }
+        modal('QR Ph test payment', '<div class="qr-print"><img width="128" height="128" alt="Sample QR, not payable" src="'
+          + qrURL('https://example.invalid/kusinaflow-qr-test') + '"><p><strong>Sample QR · Not payable</strong></p>'
+          + '<p>Order #' + order.number + ' · ' + currency(share?.amount ?? order.total) + '</p><p>Expires ' + esc(manilaClock.format(new Date(order.payment.testExpiresAt))) + ' (Philippine time).</p>'
+          + '<p>This is a simulation. Do not scan it to pay; no money is transferred.</p></div>'
           + '<form id="pay" data-id="' + esc(d.pay) + '" data-share="' + esc(d.share) + '"><div class="actions"><button class="button" name="outcome" value="approve">'
           + (share ? 'Simulate share payment' : 'Simulate full payment') + '</button>'
           + (d.share ? '' : '<button class="button light" name="outcome" value="fail">Simulate failure</button>') + '</div><p class="feedback" role="status"></p></form>');

@@ -91,6 +91,9 @@ test('split amounts reconcile and another guest or tenant cannot control the ord
   await other('pay', { id: order.id, outcome: 'approve' }, 'POST', 404);
   await guest('pay', { id: order.id, outcome: 'fail' }, 'POST');
   await guest('split', { id: order.id, mode: 'equal', diners: ['A', 'B'] }, 'POST', 400);
+  const renewed = await guest('renew-test-payment', { id: order.id }, 'POST');
+  assert.equal(renewed.payment.status, 'pending');
+  assert.ok(Date.parse(renewed.payment.testExpiresAt) > Date.now());
   const second = await guest('order', { lines, method: 'simulated', key: randomUUID(), expectedTotal: total }, 'POST');
   const split = await guest('split', { id: second.id, mode: 'equal', diners: ['A', 'B', 'C'] }, 'POST');
   assert.equal(split.splits.reduce((sum, row) => sum + row.amount, 0), total);

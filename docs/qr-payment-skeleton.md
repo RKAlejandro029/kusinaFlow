@@ -1,0 +1,7 @@
+# QR payment skeleton
+
+The demo's QR payment is a simulation, not a PayMongo integration or a payable QR Ph code. It is restricted to demo restaurants. A test attempt expires after 15 minutes, can be renewed after expiry or failure, and never transfers money. The sample QR encodes an invalid example URL and must not be presented as a real payment code.
+
+Before enabling real payments, integrate a provider on the server: create an amount-specific payment intent from the authoritative order total, persist its identifier and expiry, display and allow saving the provider's QR image, and confirm payment using authenticated, signature-verified and idempotent webhook handling. Reconcile events with the correct order and amount, handle expiry, retries and split payments, and test against isolated data. Never expose secret keys or mark an order paid based on a browser action. Verify the provider's current API documentation and test credentials before implementation.
+
+`server/paymongo-test.mjs` is an isolated, test-key-only API building block. It is not connected to checkout, order records, or webhooks, and has only been tested against mocked responses. Test keys, a reachable test webhook, an isolated database, and an end-to-end sandbox test are still required. Do not enable it for real customers. PayMongo warns that QR images generated in test mode can process real payments if scanned; use its test simulator instead.
