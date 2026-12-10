@@ -1,0 +1,76 @@
+import { randomUUID } from 'node:crypto';
+import { requireThat } from './orders.mjs';
+
+// Local sandbox only: provider calls are outside CAS retries; attempts are reserved first.
+export function createPaymongoCheckout({ client, mutate, orderView }) {
+  return async function payment({ slug, action, input, ownSessions, findTable }) {
+    const owned = current => {
+      requireThat(current.demo && client, 'PayMongo sandbox checkout is unavailable.', 403);
+      const table = findTable(current);
+      const sessions = ownSessions(current);
+      const order = current.orders.find(row => row.id === input.id && row.table === table.code && sessions.some(s => s.id === row.session && !s.closed));
+      requireThat(order?.payment.method === 'paymongo_test', 'Test payment not found.', 404);
+      requireThat(!['cancelled', 'rejected', 'completed'].includes(order.status), 'This order is closed.', 409);
+      return order;
+    };
+    const snapshot = await mutate(slug, current => {
+      const order = owned(current);
+      return structuredClone(order);
+    });
+    if (snapshot.payment.status === 'paid') return { order: orderView(snapshot) };
+    // Check an existing intent before replacing an expired QR or releasing Kitchen.
+    if (snapshot.payment.provider?.intentId) {
+      const reserved = await mutate(slug, current => {
+        const order = owned(current);
+        if (Date.now() - (order.payment.checkedAt || 0) < 4000 && action === 'check') return false;
+        order.payment.checkedAt = Date.now();
+        return true;
+      });
+      if (!reserved) return { order: orderView(snapshot) };
+      const sourceId = new URL(snapshot.payment.provider.testUrl).searchParams.get('id');
+      const intent = await client.retrieveIntent(snapshot.payment.provider.intentId, { sourceId });
+      requireThat(intent.intentId === snapshot.payment.provider.intentId && intent.livemode === false && intent.amount === snapshot.total && intent.currency === 'PHP', 'PayMongo payment details do not match this order.', 409);
+      const updated = await mutate(slug, current => {
+        const order = owned(current);
+        requireThat(order.payment.provider?.intentId === intent.intentId, 'Payment attempt changed. Refresh your order.', 409);
+        if (intent.paid && intent.status === 'succeeded' && order.payment.status !== 'paid') {
+          order.payment.status = 'paid';
+          order.payment.paidAt = new Date().toISOString();
+          current.audit.push({ action: 'paymongo-test-paid', actor: 'provider-verified', subject: order.id, branch: order.branch, at: order.payment.paidAt });
+        } else if (order.payment.status !== 'paid' && (intent.sourceStatus === 'expired' || ['awaiting_payment_method', 'cancelled'].includes(intent.status) || Date.parse(order.payment.provider.expiresAt) <= Date.now())) order.payment.status = 'expired';
+        return structuredClone(order);
+      });
+      if (action === 'check' || updated.payment.status === 'paid') return { order: orderView(updated) };
+    } else if (action === 'check') return { order: orderView(snapshot) };
+
+    const attempt = randomUUID();
+    const reserved = await mutate(slug, current => {
+      const order = owned(current);
+      if (order.payment.status === 'paid') return { paid: true, order: structuredClone(order) };
+      if (order.payment.status === 'pending' && order.payment.provider && Date.parse(order.payment.provider.expiresAt) > Date.now()) return { existing: structuredClone(order.payment.provider), order: structuredClone(order) };
+      requireThat(!order.payment.creatingAt || Date.now() - order.payment.creatingAt > 60000, 'A QR is being generated. Try again shortly.', 409);
+      order.payment.creatingAt = Date.now();
+      order.payment.attempt = attempt;
+      return { order: structuredClone(order) };
+    });
+    if (reserved.paid) return { order: orderView(reserved.order) };
+    if (reserved.existing) return { order: orderView(reserved.order), qr: reserved.existing };
+    try {
+      const qr = await client.createQr({ amount: reserved.order.total, description: 'KusinaFlow SANDBOX order #' + reserved.order.number });
+      return await mutate(slug, current => {
+        const order = owned(current);
+        requireThat(order.payment.attempt === attempt, 'Payment attempt changed. Try again.', 409);
+        order.payment.provider = qr;
+        order.payment.status = 'pending';
+        delete order.payment.creatingAt;
+        return { order: orderView(order), qr };
+      });
+    } catch (error) {
+      await mutate(slug, current => {
+        const order = owned(current);
+        if (order.payment.attempt === attempt) delete order.payment.creatingAt;
+      });
+      throw error;
+    }
+  };
+}

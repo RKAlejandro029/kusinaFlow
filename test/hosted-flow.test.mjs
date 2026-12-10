@@ -111,7 +111,7 @@ test('password recovery binds the code to the requesting browser before updating
   assert.equal(sent.status, 200);
   const setCookie = sent.headers.get('set-cookie');
   assert.match(setCookie, /Path=\/api\/reset-password; HttpOnly; SameSite=Lax; Max-Age=3600; Secure/);
-  assert.equal(calls[0].path, 'recover');
+  assert.equal(calls[0].path, 'recover?' + new URLSearchParams({ redirect_to: origin + '/reset-password' }));
   assert.equal(calls[0].body.email, 'staff@restaurant.example');
   assert.equal(calls[0].body.code_challenge_method, 's256');
   const cookie = setCookie.split(';')[0];

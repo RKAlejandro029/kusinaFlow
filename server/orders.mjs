@@ -54,7 +54,7 @@ export function placeOrder(state, { table, session, method, timing, key, lines, 
   const prior = state.orders.find(order => order.session === session.id && order.key === key);
   if (prior) return prior;
   requireThat(!pausedMessage, pausedMessage, 409);
-  requireThat(method === 'cash' || method === 'simulated', 'Choose a payment method.');
+  requireThat(method === 'cash' || method === 'simulated' || (state.demo && method === 'paymongo_test'), 'Choose a payment method.');
   requireThat(timing === undefined || timing === 'now' || (timing === 'after' && method === 'cash'), 'Choose when to pay.');
   const quote = makeQuote(catalog, lines);
   requireThat(Number.isInteger(expectedTotal) && expectedTotal === quote.total, 'Your total changed. Review the order again.', 409);

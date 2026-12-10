@@ -3,6 +3,7 @@ import type { ReactNode } from 'react';
 import Script from 'next/script';
 import './tailwind.css';
 import '../public/site.css';
+import '../public/staff/styles.css';
 
 export const metadata: Metadata = {
   title: 'KusinaFlow',

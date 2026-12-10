@@ -1,0 +1,49 @@
+// Checkout review and retry recovery. The same unchanged cart reuses its attempt key to avoid duplicate orders.
+import { esc } from '../shared/formatting.js';
+
+export function createCheckout(getContext) {
+  async function checkout(choice = 'cash') {
+    const state = getContext();
+    const { cart, api, finishCheckout, dialog, upsertOrder, notify, remember, attemptKey, modal, data, linesHTML, totals, orderNote } = getContext();
+
+    const signature = JSON.stringify(cart);
+    const quote = await api('quote', { lines: cart, ...(signature === state.checkoutSignature ? { key: state.checkoutKey } : {}) }, 'POST');
+    if (quote.existingOrder) {
+      finishCheckout(quote.existingOrder);
+      dialog.close();
+      upsertOrder(quote.existingOrder);
+      notify('Order found. View its current status below.');
+      return;
+    }
+    if (signature !== state.checkoutSignature) {
+      state.checkoutKey = Array.from(crypto.getRandomValues(new Uint8Array(16)), byte => byte.toString(16).padStart(2, '0')).join('');
+      state.checkoutSignature = signature;
+      remember(attemptKey, { signature, key: state.checkoutKey });
+    }
+    state.checkoutTotal = quote.total;
+    modal('Review your order', '<p>' + esc(data.name) + ' · Table ' + esc(data.table) + '</p>' + linesHTML(quote) + totals(quote)
+      + '<form id="checkout"><label><span data-copy="Whole-order note (optional)">Whole-order note (optional)</span><textarea name="orderNote" maxlength="250" rows="2">' + esc(orderNote) + '</textarea></label>'
+      + '<fieldset><legend><span data-copy="Payment option">Payment option</span></legend>'
+      + '<label class="check"><input type="radio" name="method" value="cash"' + (choice === 'cash' ? ' checked' : '') + '><span><strong><span data-copy="Cash now">Cash now</span></strong><br><small><span data-copy="Pay Service. Kitchen starts after your full payment is recorded.">Pay Service. Kitchen starts after your full payment is recorded.</span></small></span></label>'
+      + (data.payAfterEnabled ? '<label class="check"><input type="radio" name="method" value="after"' + (choice === 'after' ? ' checked' : '') + '><span><strong><span data-copy="Pay after">Pay after</span></strong><br><small><span data-copy="Service reviews the order before Kitchen starts. Pay cash when you’re ready to settle the bill.">Service reviews the order before Kitchen starts. Pay cash when you’re ready to settle the bill.</span></small></span></label>' : '')
+      + (data.demo && !data.paymongoTestEnabled ? '<label class="check"><input type="radio" name="method" value="simulated"' + (choice === 'simulated' ? ' checked' : '') + '><span><strong><span data-copy="QR Ph test payment">QR Ph test payment</span></strong><br><small><span data-copy="For demo use. No money is collected.">For demo use. No money is collected.</span></small></span></label>' : '')
+      + (data.paymongoTestEnabled ? '<label class="check"><input type="radio" name="method" value="paymongo_test"' + (choice === 'paymongo_test' ? ' checked' : '') + '><span><strong>PayMongo QR Ph · Sandbox</strong><br><small>Test the provider connection using PayMongo’s simulator.</small></span></label>' : '')
+      + '</fieldset>'
+      + '<div class="actions"><button class="button"><span data-copy="Place order">Place order</span></button><button type="button" class="button light" data-guest="cart"><span data-copy="Edit cart">Edit cart</span></button></div><p class="feedback" role="status"></p></form>');
+  }
+
+  function finishCheckout(order) {
+    const state = getContext();
+    const { data, syncCart, remember, orderNoteKey, attemptKey } = getContext();
+
+    data.visitOrderIds = [...new Set([...(data.session ? data.visitOrderIds ?? [] : []), order.id])];
+    state.cart = [];
+    syncCart();
+    state.orderNote = '';
+    remember(orderNoteKey, '');
+    state.checkoutSignature = '';
+    remember(attemptKey, null);
+  }
+
+  return { checkout, finishCheckout };
+}

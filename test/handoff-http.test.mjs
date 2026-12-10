@@ -11,7 +11,7 @@ test('customer → service → kitchen → service → customer across independe
   const base = 'http://127.0.0.1:' + server.address().port;
   const actor = () => {
     const cookies = new Map();
-    return async (action, input = {}, post = false) => {
+    return async (action, input = {}, post = false, expectedStatus = 200) => {
       const params = { slug: 'mesa-demo', table: 'demo-table-12', ...input };
       const response = await fetch(base + '/api/' + action + (post ? '' : '?' + new URLSearchParams(params)), {
         method: post ? 'POST' : 'GET', headers: { cookie: [...cookies].map(([key, value]) => key + '=' + value).join('; '), ...(post ? { Origin: base, 'Content-Type': 'application/json' } : {}) },
@@ -19,7 +19,7 @@ test('customer → service → kitchen → service → customer across independe
       });
       for (const cookie of response.headers.getSetCookie()) { const [key, ...value] = cookie.split(';')[0].split('='); cookies.set(key, value.join('=')); }
       const result = await response.json();
-      assert.equal(response.status, 200, JSON.stringify(result));
+      assert.equal(response.status, expectedStatus, JSON.stringify(result));
       return result;
     };
   };
@@ -32,6 +32,7 @@ test('customer → service → kitchen → service → customer across independe
   const order = await guest('order', { lines, key: randomUUID(), method: 'cash', timing: 'after', expectedTotal: quote.total }, true);
   const find = (snapshot, id = order.id) => snapshot.orders.find(row => row.id === id);
   assert.equal(find(await service('staff')).awaitingServiceApproval, true);
+  await service('staff/table-ready', { id: 'demo-table-12', visit: 0 }, true, 409);
   assert.equal(find(await kitchen('staff')), undefined);
   await service('staff/approve-order', { id: order.id }, true);
   assert.equal(find(await kitchen('staff')).kitchenReleased, true);
@@ -51,6 +52,16 @@ test('customer → service → kitchen → service → customer across independe
   assert.equal((await service('staff')).assistance.some(row => row.orderId === order.id && row.kind === 'bill'), false);
   await service('staff/status', { id: order.id, status: 'completed' }, true);
   assert.equal(find(await guest('menu')).status, 'completed');
+  await guest('assistance', { kind: 'water' }, true);
+  const request = (await service('staff')).assistance.find(row => row.kind === 'water');
+  assert.ok(request);
+  await service('staff/table-ready', { id: 'demo-table-12', visit: 0 }, true, 409);
+  await service('staff/assist', { id: request.id }, true);
+  await service('staff/table-ready', { id: 'demo-table-12', visit: 0 }, true);
+  const cleared = await service('staff');
+  assert.equal(cleared.sessions.some(row => row.table === 'demo-table-12'), false);
+  assert.equal(cleared.tables.find(row => row.code === 'demo-table-12').visit, 1);
+  await service('staff/table-ready', { id: 'demo-table-12', visit: 0 }, true, 409);
   const asset = await fetch(base + '/sync.js');
   assert.match(asset.headers.get('content-type'), /javascript/);
 });

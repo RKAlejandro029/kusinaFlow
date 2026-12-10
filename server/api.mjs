@@ -4,6 +4,7 @@ import { manage } from './manage.mjs';
 import { branchCatalog, orderingMessage, restaurantMenus } from './catalog.mjs';
 import { demoRestaurant } from './seed.mjs';
 import { guestCookie, publicRestaurantSlug, storedRestaurantSlug } from './restaurant-links.mjs';
+import { createPaymongoCheckout } from './paymongo-checkout.mjs';
 import { analytics, awaitingServiceApproval, clean, InputError, makeQuote, payOrder, placeOrder, recommendations, refundOrder, renewTestPayment, releasedToKitchen, requireThat, roles, splitOrder, transitions, updateStatus } from './orders.mjs';
 
 const staffCookie = 'scanserve_auth';
@@ -25,6 +26,7 @@ const orderView = order => {
   delete view.servingStaff;
   delete view.feedback;
   delete view.kitchenIssue;
+  if (order.payment.method === 'paymongo_test') view.payment = { method: order.payment.method, status: order.payment.status, paidAt: order.payment.paidAt, expiresAt: order.payment.provider?.expiresAt };
   return view;
 };
 const terminal = ['completed', 'rejected', 'cancelled'];
@@ -73,7 +75,7 @@ function limit(state, key, limit, duration = 60000) {
   else state.rates.push({ key, until: now + duration, count: 1 });
 }
 
-export function createApi({ store, origin, defaultSlug, demoEnabled = false, supabaseUrl, anonKey, adminKey, demoSecret, fetcher = fetch }) {
+export function createApi({ store, origin, defaultSlug, demoEnabled = false, supabaseUrl, anonKey, adminKey, demoSecret, fetcher = fetch, paymongoClient }) {
   const auth = createAuth({ supabaseUrl, anonKey, adminKey, demoSecret, fetcher });
 
   async function load(slug) {
@@ -90,6 +92,8 @@ export function createApi({ store, origin, defaultSlug, demoEnabled = false, sup
     }
     throw new InputError('The restaurant is busy. Please retry.', 409);
   }
+
+  const paymongoCheckout = createPaymongoCheckout({ client: paymongoClient, mutate, orderView });
 
   return async function handle(request) {
     try {
@@ -373,7 +377,7 @@ export function createApi({ store, origin, defaultSlug, demoEnabled = false, sup
         const menu = catalog.menu.filter(item => !item.archived);
         const assistanceRequests = session ? [...new Map(state.assistance.filter(row => row.session === session.id && row.kind !== 'bill')
           .map(row => [row.kind || 'waiter', { kind: row.kind || 'waiter', resolved: row.resolved }])).values()] : [];
-        return json({ name: state.name, description: state.description, demo: state.demo,
+        return json({ name: state.name, description: state.description, demo: state.demo, paymongoTestEnabled: Boolean(state.demo && paymongoClient),
           branch: branch?.name, table: table.name, visit: table.visit || 0, orderingMessage: orderingMessage(branch),
           payAfterEnabled: state.payAfterEnabled ?? state.demo, assistanceEnabled: state.assistanceEnabled !== false,
           categories: catalog.categories, menu, orders: orders.map(orderView).reverse(), session: session?.id,
@@ -384,8 +388,9 @@ export function createApi({ store, origin, defaultSlug, demoEnabled = false, sup
           hasAccount: Boolean(guestAccount(state)) }, 200, !validToken ? setCookie(url, guestCookie, token, 2592000) : undefined);
       }
 
-      requireThat(post && ['session', 'quote', 'order', 'split', 'pay', 'renew-test-payment', 'assistance', 'bill-out', 'feedback'].includes(action), 'Action not found.', 404);
+      requireThat(post && ['session', 'quote', 'order', 'split', 'pay', 'renew-test-payment', 'paymongo-test/create', 'paymongo-test/check', 'assistance', 'bill-out', 'feedback'].includes(action), 'Action not found.', 404);
       requireThat(validToken, 'Open the table menu before placing an order.', 403);
+      if (action.startsWith('paymongo-test/')) return json(await paymongoCheckout({ slug, action: action.endsWith('/create') ? 'create' : 'check', input, ownSessions, findTable }));
       if (action === 'quote') {
         const table = findTable(state);
         requireThat((input.visit ?? 0) === (table.visit || 0), 'This visit has ended. Scan your table QR to start a new visit.', 410);
@@ -426,7 +431,10 @@ export function createApi({ store, origin, defaultSlug, demoEnabled = false, sup
           requireThat(order, 'Order not found.', 404);
           const ownerSession = sessions.find(s => s.id === order.session);
           requireThat(!ownerSession.closed, 'This dining session has closed.');
-          if (action === 'split') splitOrder(order, input);
+          if (action === 'split') {
+            requireThat(order.payment.method !== 'paymongo_test', 'PayMongo sandbox checkout currently supports full-order payments only.', 409);
+            splitOrder(order, input);
+          }
           else if (action === 'renew-test-payment') renewTestPayment(order, current.demo);
           else payOrder(order, 'guest', input, current.demo);
           return orderView(order);
@@ -455,6 +463,7 @@ export function createApi({ store, origin, defaultSlug, demoEnabled = false, sup
           if (prior) return orderView(prior);
           limit(current, 'guest:' + session.id, 20);
           requireThat(input.method === 'cash' || current.demo, 'Pay a staff member in person.');
+          requireThat(input.method !== 'paymongo_test' || (current.demo && paymongoClient), 'PayMongo sandbox checkout is unavailable.', 403);
           requireThat(input.timing !== 'after' || (current.payAfterEnabled ?? current.demo), 'This restaurant requires payment before preparation.', 422);
           const branch = current.branches.find(row => row.id === table.branch);
           const order = placeOrder(current, { table, session, method: input.method, timing: input.timing, key: input.key, lines: input.lines,

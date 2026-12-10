@@ -1,5 +1,7 @@
 # ScanServe PH
 
+For feature files and where to make changes, see [Source guide](docs/source-guide.md).
+
 A restaurant ordering website for Vercel and Supabase. The public home displays the restaurant's current menu. Guests scan their table QR to place and track orders. Staff record cash after collecting it, and the kitchen sees the order after full payment.
 
 | Page | Purpose |

@@ -9,12 +9,45 @@ import { qrSVG } from './qr.mjs';
 import { sqliteStore } from './sqlite.mjs';
 import { seedDemo } from './store.mjs';
 
-export async function createDemo({ path = new URL('../data/demo.sqlite', import.meta.url), origin } = {}) {
+export async function createDemo({ path = new URL('../data/demo.sqlite', import.meta.url), origin, paymongoClient } = {}) {
   if (path instanceof URL) await mkdir(new URL('.', path), { recursive: true });
   const store = sqliteStore(path instanceof URL ? path : String(path));
   await seedDemo(store);
-  const api = createApi({ store, origin, demoEnabled: true, demoSecret: randomBytes(32) });
+  const api = createApi({ store, origin, demoEnabled: true, demoSecret: randomBytes(32), paymongoClient });
   const assets = { '/app.js': 'text/javascript', '/staff.js': 'text/javascript', '/sync.js': 'text/javascript', '/i18n.js': 'text/javascript', '/sales.js': 'text/javascript', '/site.css': 'text/css', '/logo.svg': 'image/svg+xml' };
+  for (const path of [
+  "/staff/dialogs.js",
+  "/staff/events.js",
+  "/staff/refresh.js",
+  "/staff/orders/lookup.js",
+  "/customer/payment.js",
+  "/staff/team/index.js",
+  "/staff/promotions/index.js",
+  "/staff/payments/index.js",
+  "/staff/settings/index.js",
+  "/staff/forms.js",
+  "/staff/index.js",
+  "/staff/shared.js",
+  "/staff/sidebar.js",
+  "/staff/styles.css",
+  "/staff/kitchen/index.js",
+  "/staff/menu/index.js",
+  "/staff/orders/ticket.js",
+  "/staff/overview/index.js",
+  "/staff/service/index.js",
+  "/staff/service/requests.js",
+  "/staff/service/table-details.js",
+  "/staff/service/table-map.js",
+  "/staff/tables/index.js",
+  "/customer/assistance.js",
+  "/customer/cart.js",
+  "/customer/checkout.js",
+  "/customer/index.js",
+  "/customer/menu.js",
+  "/customer/order-tracking.js",
+  "/shared/api.js",
+  "/shared/formatting.js"
+  ]) assets[path] = path.endsWith('.css') ? 'text/css' : 'text/javascript';
   const document = await readFile(new URL('../server/shell.html', import.meta.url));
   const server = createServer(async (req, res) => {
     try {
