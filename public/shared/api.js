@@ -24,8 +24,14 @@ export async function api(action, input = {}, method = 'GET') {
     response = await fetch(reading ? path + '?' + new URLSearchParams(params) : path, reading
       ? { cache: 'no-store', signal: controller.signal }
       : { method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(params), signal: controller.signal });
+    // Read the server’s reply as structured information. If the reply is not
+    // readable, mark it missing so the checks below can explain that the request
+    // could not be loaded, rather than treating unknown text as a success.
     data = await response.json().catch(error => {
-      if (controller.signal.aborted) throw error;
+      // A request took too long. For a write, we cannot know from this browser
+    // whether the server saved it before the timeout, so tell the person to check
+    // the latest status before trying again.
+    if (controller.signal.aborted) throw error;
       return null;
     });
   // Network/abort failures have no reliable application response. Convert them
@@ -36,6 +42,8 @@ export async function api(action, input = {}, method = 'GET') {
     }
     throw new Error('Could not connect. Check your internet connection and try again.');
   } finally {
+    // The request has finished, whether it worked or failed. Cancel its alarm
+    // so it cannot fire later after we have already moved on.
     window.clearTimeout(timeout);
   }
   // Malformed/non-JSON responses and HTTP failures also reject, carrying the

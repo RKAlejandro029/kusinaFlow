@@ -11,6 +11,8 @@ export function createCart(getContext) {
 
     const bar = document.querySelector('.cart-bar');
     if (!bar) return;
+    // An empty basket needs no floating checkout button. Once there are items,
+    // show their combined quantity and estimated total at the bottom of the menu.
     bar.hidden = !cart.length;
     document.querySelector('.table-guest').classList.toggle('has-cart', Boolean(cart.length));
     const quantity = cart.reduce((sum, line) => sum + line.quantity, 0);

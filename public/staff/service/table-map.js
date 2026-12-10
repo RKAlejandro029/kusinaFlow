@@ -5,6 +5,8 @@ export function createServiceTableMap(getContext) {
   function serviceTableMap() {
     const { data, openOrders, balanceDue, empty } = getContext();
 
+    // Count tables needing help, food delivery or checkout, plus empty tables.
+    // These totals help crew see the workload before opening any individual table.
     const tableCount = predicate => data.tables.filter(predicate).length;
     const helpCount = tableCount(row => data.assistance.some(request => request.table === row.code && request.kind !== 'bill'));
     const billCount = tableCount(row => data.assistance.some(request => request.table === row.code && request.kind === 'bill'));
@@ -16,12 +18,16 @@ export function createServiceTableMap(getContext) {
       + '<div class="table-map-legend" aria-label="Table status colors"><span data-state="help">Needs service</span><span data-state="ready">Ready to serve</span><span data-state="bill">Checkout requested</span><span data-state="open">Occupied</span><span data-state="free">Empty</span></div>'
       + (data.tables.length ? data.branches.map(location => {
       const tiles = data.tables.filter(row => row.branch === location.id).map(row => {
+        // Gather the things happening at this one table: guest requests, an active
+        // visit, unfinished orders and cash still due. These determine its notices.
         const requests = data.assistance.filter(entry => entry.table === row.code);
         const active = data.sessions.some(session => session.table === row.code);
         const orders = openOrders(data.orders.filter(order => order.table === row.code));
         const cashDue = orders.filter(order => order.payment.status === 'pending' && order.payment.method === 'cash').reduce((sum, order) => sum + balanceDue(order), 0);
         const help = requests.some(entry => entry.kind !== 'bill');
         const bill = requests.some(entry => entry.kind === 'bill');
+        // Food is ready if the full order or some dishes can be delivered. Do not
+        // label it ready while Kitchen has an unresolved problem with that order.
         const ready = orders.some(order => !(order.kitchenIssue && !order.kitchenIssue.resolvedAt)
           && (order.status === 'ready' || (order.status === 'preparing' && order.kitchenReleased && order.items.some(item => item.readyAt))));
         // Choose one dominant color in priority order: disabled, assistance, food ready,

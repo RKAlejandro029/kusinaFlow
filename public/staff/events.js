@@ -8,12 +8,16 @@ export function bindStaffEvents(getContext) {
   content.addEventListener('change', event => {
     const { content, salesSelection, renderSales, render } = getContext();
     let { kitchenStation, selectedMenu } = getContext();
+    // A kitchen worker chose a preparation station. Remember that choice and
+    // redraw the queue so they see the dishes relevant to their station.
     if (event.target.name === 'kitchen-station') {
       kitchenStation = event.target.value; getContext().kitchenStation = kitchenStation;
       render();
       content.querySelector('[name="kitchen-station"]')?.focus();
       return;
     }
+    // An administrator chose which menu to manage. Remember it in the page
+    // address too, so refreshing the browser opens the same menu again.
     if (event.target.name === 'admin-menu') {
       selectedMenu = event.target.value; getContext().selectedMenu = selectedMenu;
       const url = new URL(location.href);
@@ -50,7 +54,11 @@ export function bindStaffEvents(getContext) {
       if (d.sound !== undefined) { await toggleKitchenSound(); return; }
       if (d.close !== undefined) dialog.close();
       if (d.logout !== undefined) { await api('logout', {}, 'POST'); location.assign('/login?restaurant=' + slug); }
+      // An Edit button identifies both what is being edited and which record.
+      // Ask forms.js to build the right fields, then show them in the shared dialog.
       if (d.edit) editForm(d.edit, d.id);
+      // A crew member selected a table. Open its orders and requests together
+      // so they can act without searching several separate pages.
       if (d.serviceTable) showServiceTable(d.serviceTable);
       // Sample reporting is separate from real orders. Switching it resets filters
       // so a filter from one dataset does not silently hide results in the other.
@@ -107,6 +115,8 @@ export function bindStaffEvents(getContext) {
           // total. Cash tendered is for the change preview and is not a claim that payment
           // has happened. Staff must confirm cash received before submitting.
           const cashShare = cashOrder?.splits.find(row => row.id === d.share);
+          // Work out how much cash staff should collect: this diner’s share for
+          // a split bill, or the whole order when it has not been split.
           const due = cashShare?.amount ?? cashOrder?.total;
           const cashPanel = cashOrder ? '<div class="cash-summary"><p>Table ' + esc(cashOrder.tableName) + ' · Order #' + cashOrder.number + '</p>'
             + '<ul class="ticket-lines">' + cashOrder.items.map(line => '<li>' + line.quantity + ' × ' + esc(line.name) + '</li>').join('') + '</ul>'
@@ -178,6 +188,9 @@ export function bindStaffEvents(getContext) {
       // Menu forms display pesos and text add-ons; storage expects integer centavos
       // and structured option objects. Read file data before sending, and explicitly
       // include unchecked checkbox values because FormData otherwise omits them.
+      // Before saving a dish, translate the editor’s friendly inputs into what
+      // the server expects: pesos become centavos, extras become a list, and
+      // checkboxes become explicit yes/no choices.
       if (task === 'menu-item' && !input.archive) {
         input.image = await asDataURL(values.get('photo')) || input.image;
         delete input.photo;
@@ -208,6 +221,9 @@ export function bindStaffEvents(getContext) {
       // and the follow-up read failed. Close on either successful-write result to avoid
       // encouraging duplicate submissions; the connection notice explains stale data.
       const refreshed = await send(task, input);
+      // The server has accepted the save. Close the editor so staff can continue.
+      // If the save worked but refreshing the screen failed, the connection notice
+      // asks them to wait for updated information rather than submit the save again.
       dialog.close();
       if (!refreshed) heading.focus({ preventScroll: true });
       if (refreshed && task === 'menu' && !id) {

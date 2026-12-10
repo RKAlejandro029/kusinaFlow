@@ -9,6 +9,8 @@ export function createKitchenIndex(getContext) {
   function kitchen() {
     const { data, stationFor, kitchenStation, toolbar, select, ticket } = getContext();
 
+    // These are the three work areas the kitchen sees. Each one lists the
+    // order stages that belong there, plus what to say when there is no work.
     const columns = [
       [['received'], 'New orders', 'No new kitchen orders.'],
       [['confirmed', 'preparing'], 'In progress', 'Nothing being prepared.'],
@@ -20,6 +22,9 @@ export function createKitchenIndex(getContext) {
     const stationPicker = [...stationNames].some(name => name !== 'General')
       ? toolbar('Kitchen station', select('kitchen-station', 'Show tickets for', [['', 'All stations'], ...[...stationNames].sort().map(name => [name, name])], kitchenStation)) : '';
     return stationPicker + '<div class="kitchen-grid">' + columns.map(([statuses, title, fallback], index) => {
+      // Put each eligible order in the correct work area and show the longest
+      // waiting first. Pay-now orders must be paid; pay-after orders need Service
+      // approval before they can appear in this kitchen queue.
       const orders = data.orders.filter(order => statuses.includes(order.status) && order.kitchenReleased
         && (!kitchenStation || order.items.some(line => stationFor(line) === kitchenStation))).sort((a, b) =>
         Date.parse(a.serviceApprovedAt || a.payment.paidAt || a.createdAt) - Date.parse(b.serviceApprovedAt || b.payment.paidAt || b.createdAt));

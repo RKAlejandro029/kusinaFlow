@@ -43,7 +43,10 @@ export function makeQuote(state, lines) {
       requireThat(option, 'An add-on in your cart is no longer available.');
       return option;
     });
-    const unit = item.price + options.reduce((sum, option) => sum + option.price, 0);
+    // Find the price of one serving, including the extras the customer chose.
+  // Multiplying by quantity gives this line’s total; all money here uses
+  // centavos, so 5500 means 55 pesos.
+  const unit = item.price + options.reduce((sum, option) => sum + option.price, 0);
     return { id: item.id, name: item.name, quantity: line.quantity, options, notes: clean(line.notes, 250), amount: unit * line.quantity };
   });
   const subtotal = items.reduce((sum, item) => sum + item.amount, 0);
@@ -66,6 +69,9 @@ export const releasedToKitchen = order => order.payment.status === 'paid'
 // recording it does not itself release an unpaid pay-now order to Kitchen.
 export function placeOrder(state, { table, session, method, timing, key, lines, expectedTotal, catalog = state, pausedMessage = '' }) {
   requireThat(typeof key === 'string' && /^[a-z0-9-]{16,64}$/i.test(key), 'Refresh checkout and try again.');
+  // A customer may press Place order again after a slow connection. If this
+  // is the same checkout attempt, return its already-saved order rather than
+  // creating a second restaurant order and another bill.
   const prior = state.orders.find(order => order.session === session.id && order.key === key);
   if (prior) return prior;
   requireThat(!pausedMessage, pausedMessage, 409);

@@ -26,6 +26,8 @@ export function createCheckout(getContext) {
       state.checkoutSignature = signature;
       remember(attemptKey, { signature, key: state.checkoutKey });
     }
+    // Remember the amount the customer is about to approve. Send it back when
+    // they place the order so the server can stop checkout if prices have changed.
     state.checkoutTotal = quote.total;
     modal('Review your order', '<p>' + esc(data.name) + ' · Table ' + esc(data.table) + '</p>' + linesHTML(quote) + totals(quote)
       + '<form id="checkout"><label><span data-copy="Whole-order note (optional)">Whole-order note (optional)</span><textarea name="orderNote" maxlength="250" rows="2">' + esc(orderNote) + '</textarea></label>'

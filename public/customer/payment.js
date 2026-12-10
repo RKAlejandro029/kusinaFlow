@@ -7,6 +7,8 @@ export function createProviderPayment({ api, modal, upsertOrder, dialog }) {
   // Render only its returned result; a paid order closes this dialog immediately.
   // Request errors reject to the customer controller, which displays feedback.
   async function openProviderPayment(order) {
+    // Ask our server for the QR, not PayMongo directly from the browser. Our
+    // server knows this order’s true amount and keeps the secret API key private.
     const result = await api('paymongo-test/create', { id: order.id }, 'POST');
     upsertOrder(result.order);
     if (result.order.payment.status === 'paid') { dialog.close(); return; }
@@ -41,6 +43,9 @@ export function createProviderPayment({ api, modal, upsertOrder, dialog }) {
         if (message) message.textContent = expired ? 'This QR has expired. Generate a new code to continue.' : 'Waiting for payment';
         const renew = dialog.querySelector('[data-provider-renew]');
         const simulator = dialog.querySelector('[data-provider-simulator]');
+        // A QR that cannot be paid should no longer look usable. Replace its
+        // payment link with Generate new QR, hide the old image/download, and explain
+        // that the guest needs a new code. Keep the unpaid order itself.
         if (renew) renew.hidden = !expired;
         if (simulator) simulator.hidden = expired;
         const qr = dialog.querySelector('.provider-qr');

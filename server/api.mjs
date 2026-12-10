@@ -517,13 +517,29 @@ export function createApi({ store, origin, defaultSlug, demoEnabled = false, sup
           current.audit.push({ action: 'guest-assistance', actor: 'guest', subject: entry.id, branch: entry.branch, at: entry.createdAt });
         }
         return { ok: true };
+      // Finish preparing the change, save it through mutate(), then send its
+      // result back to the page as JSON. If saving fails, continue to catch below.
       }));
     } catch (error) {
-      // Expected validation/permission errors keep their safe message and HTTP status.
-      // Unexpected exceptions are logged here and become a generic HTTP 500 response.
-      // Browser api() rejects that response; staff/customer handlers display feedback.
+      // ---- Something prevented this request from finishing ----
+      // This handles errors raised while processing this one request, including
+      // operations we waited for. It does not handle unrelated background work.
+
+      // InputError means we deliberately stopped an action for a known reason:
+      // for example, a dish sold out, an order total changed, a table was cleared,
+      // or this staff role cannot perform the action. Send that explanation and
+      // its status back to the page so the person knows what to correct.
       if (error instanceof InputError) return json({ error: error.message }, error.status);
+
+      // Other errors are unexpected: for example, the database is unreachable,
+      // PayMongo times out, or our code tries to use a missing value. Record the
+      // actual error in the server log so a developer can investigate it.
       console.error(error);
+
+      // Do not send those internal details to the customer. Send a general
+      // failure message instead; 500 means the server could not finish the
+      // request. public/shared/api.js receives this reply and raises an error;
+      // the staff/customer page then shows the message in its form or toast.
       return json({ error: 'KusinaFlow could not complete the request. Try again shortly.' }, 500);
     }
   };

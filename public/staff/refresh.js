@@ -27,6 +27,9 @@ export function createStaffRefresh(getContext) {
     const { api, live, updateSync, updateClock, denied, active, data, playNewOrderSound, notify, updateStaffContext, dialog, showServiceTable, content, reportBranch, render } = getContext();
     // Ignore a slower response when a newer refresh has already started.
     const id = ++refreshId;
+    // Ask the restaurant server what has changed since our last check. If
+    // this fails, the caller shows a connection warning; it does not erase the
+    // orders already visible on screen.
     const next = await api('staff');
     if (id !== refreshId || navigator.onLine === false) return;
     getContext().lastSyncedAt = Date.now();
@@ -46,6 +49,9 @@ export function createStaffRefresh(getContext) {
         ? order => order.kitchenReleased && order.status === 'received'
         : order => order.payment.method === 'cash' && order.payment.status === 'pending' && order.status === 'received';
       const previous = new Set(data.orders.filter(incoming).map(order => order.id));
+      // Find orders that were not in the previous waiting list. Alert staff
+      // only for these new arrivals, so the same order does not trigger a notice
+      // every time the page checks for updates.
       const arrivals = next.orders.filter(order => incoming(order) && !previous.has(order.id));
       if (arrivals.length) {
         if (active === 'Kitchen') playNewOrderSound();
@@ -55,6 +61,8 @@ export function createStaffRefresh(getContext) {
     }
     if (active === 'Service' && !denied) {
       const previouslyReady = new Set(data.orders.filter(order => order.status === 'ready').map(order => order.id));
+      // Find food that Kitchen has just marked ready. Tell Service which table
+      // is waiting for delivery, instead of making them inspect every table.
       const newlyReady = next.orders.filter(order => order.status === 'ready' && !previouslyReady.has(order.id));
       if (newlyReady.length) notify(newlyReady.length === 1 ? 'Food is ready for Table ' + newlyReady[0].tableName + '.' : newlyReady.length + ' orders are ready to serve.');
       const recalled = next.orders.filter(order => previouslyReady.has(order.id) && order.status === 'preparing');
@@ -93,6 +101,9 @@ export function createStaffRefresh(getContext) {
   // and return false: retrying the write could repeat an already completed action.
   async function send(task, input) {
     const { api, notify } = getContext();
+    // Send the requested change to the restaurant first. If it is refused or
+    // the request fails, stop here and let the button/form handler explain it.
+    // Do not tell staff that their change was saved before this succeeds.
     await api('staff/' + task, input, 'POST');
     try {
       await refresh(true);

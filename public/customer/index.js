@@ -239,8 +239,12 @@ export async function guestPage(slug, code) {
         document.querySelector('#guest-heading').focus({ preventScroll: true });
         window.scrollTo(0, 0);
       }
+      // The customer chose a category such as Drinks. Show only matching menu
+      // items; an empty category means show everything. This does not place an order.
       if (d.category !== undefined) { category = d.category; refreshMenu(); }
       if (d.item) customize(itemById(d.item));
+      // The customer pressed Add on a dish with no customization step. Put one
+      // serving in their basket only if the restaurant still allows ordering it.
       if (d.quickAdd) {
         const item = itemById(d.quickAdd);
         if (item?.available && !data.orderingMessage) addToCart({ id: item.id, quantity: 1, options: [], notes: '' });
@@ -250,11 +254,16 @@ export async function guestPage(slug, code) {
       if (d.guest === 'close') dialog.close();
       if (d.guest === 'print-payment') window.print();
       if (d.guest === 'cart') showCart();
+      // Review order asks the server for the latest prices before the customer
+      // commits. Temporarily disable the button so repeated taps do not open it twice.
       if (d.guest === 'checkout') {
         button.disabled = true;
         try { await checkout(); } finally { button.disabled = false; }
       }
       if (d.guest === 'assistance') showAssistance();
+      // The customer asked for help, such as drinking water. Save the request
+      // so Service can see it on the floor screen, then show that staff were notified.
+      // A finished table visit cannot send new requests.
       if (d.assistanceKind) {
         if (data.orderingMessage === visitEnded) return notify(visitEnded, true);
         button.disabled = true;
@@ -276,6 +285,8 @@ export async function guestPage(slug, code) {
         const order = data.orders.find(row => row.id === (d.billDetails || d.paymentDetails));
         if (order) billDetails(order, order.payment.status === 'paid');
       }
+      // The customer asked to settle their bill. Notify Service and remember the
+      // request on this screen. Asking for the bill does not count as paying it.
       if (d.bill) {
         button.disabled = true;
         try {
@@ -287,6 +298,9 @@ export async function guestPage(slug, code) {
           notify('Bill requested. Staff have been notified.');
         } finally { button.disabled = false; }
       }
+      // Reorder copies available dishes from an earlier order back into the
+      // basket. Keep only add-ons still on the menu; the customer reviews today’s
+      // prices before another order is sent.
       if (d.reorder) {
         const order = data.orders.find(row => row.id === d.reorder);
         const available = order.items.filter(row => itemById(row.id)?.available);
@@ -299,8 +313,14 @@ export async function guestPage(slug, code) {
         if (newLines.length !== order.items.length) notify('Only available items that fit in the cart were added.');
       }
       if (d.split) splitDialog(data.orders.find(row => row.id === d.split));
+      // Open the real PayMongo sandbox QR for this order, or ask the server for
+      // a replacement when its old QR expired. The adjacent Check button asks
+      // whether PayMongo has confirmed payment; it cannot approve payment itself.
       if (d.providerPay) await openProviderPayment(data.orders.find(row => row.id === d.providerPay));
       if (d.providerCheck) await checkProviderPayment(d.providerCheck);
+      // This is the original make-believe demo payment, separate from PayMongo.
+      // It lets a tester try success/failure without sending money. Its sample QR
+      // is deliberately not a usable bank-payment code.
       if (d.pay) {
         let order = data.orders.find(row => row.id === d.pay);
         const share = order?.splits.find(row => row.id === d.share);
@@ -334,6 +354,8 @@ export async function guestPage(slug, code) {
     event.preventDefault();
     const form = event.target;
     const values = new FormData(form, event.submitter);
+    // The customer saved a note for one basket item, such as no onions. Keep
+    // it with that item and return to the basket; nothing goes to Kitchen yet.
     if (form.id === 'item-note') {
       const line = cart[Number(form.dataset.index)];
       if (line) {
@@ -344,10 +366,14 @@ export async function guestPage(slug, code) {
       dialog.querySelector('[data-line-note="' + Number(form.dataset.index) + '"]')?.focus();
       return;
     }
+    // The customer finished choosing quantity, extras and a kitchen note. Add
+    // that choice to the basket. Placing the restaurant order happens later.
     if (form.id === 'customize') {
       addToCart({ id: form.dataset.id, quantity: Number(values.get('quantity')), options: values.getAll('option'), notes: values.get('notes') });
       return;
     }
+    // Do not accept another submission while the current one is being sent.
+    // This protects against accidental double taps while the connection is slow.
     if (checkoutBusy) return;
     checkoutBusy = true;
     const buttons = form.querySelectorAll('button');
@@ -356,6 +382,9 @@ export async function guestPage(slug, code) {
     feedback.textContent = 'Saving…';
     try {
       let order;
+      // Place order sends the basket and reviewed total to the restaurant.
+      // Only clear the basket after the server returns the saved order, so a failed
+      // request does not make the customer lose their choices.
       if (form.id === 'checkout') {
         const choice = values.get('method');
         order = await api('order', { method: choice === 'after' ? 'cash' : choice, timing: choice === 'after' ? 'after' : 'now',
@@ -377,6 +406,9 @@ export async function guestPage(slug, code) {
           : 'Order placed. Open QR Ph test payment to send it to the kitchen.') : form.id === 'order-feedback' ? 'Thanks for your feedback.'
           : form.id === 'pay' && order.payment.status === 'paid' ? 'Test payment complete. Order sent to Kitchen.' : 'Order updated.');
     } catch (error) {
+      // The restaurant reports that checkout could not use the previous state.
+      // Ask for a fresh review instead of repeatedly sending the old total. If
+      // review also fails, leave its explanation beside the form for the customer.
       if (form.id === 'checkout' && error.status === 409) {
         try {
           await checkout(values.get('method'));

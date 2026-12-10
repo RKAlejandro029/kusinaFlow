@@ -5,6 +5,8 @@ import { demoRestaurant } from './seed.mjs';
 // Both this adapter and sqlite.mjs implement get/save so API rules stay identical.
 export function postgresStore({ url, key }) {
   async function rpc(name, params) {
+    // Send the read/save request to the configured Supabase database. This
+    // happens on the server, so the database secret stays out of customer pages.
     const response = await fetch(url + '/rest/v1/rpc/' + name, {
       method: 'POST', cache: 'no-store',
       headers: { apikey: key, ...(!key.startsWith('sb_secret_') ? { Authorization: 'Bearer ' + key } : {}), 'Content-Type': 'application/json' },

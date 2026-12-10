@@ -126,6 +126,9 @@ export async function staffPage(slug, view) {
   const { settings } = createSettingsPage(getFeatureContext);
   // The server filters this snapshot by staff permissions. Use it for the visible
   // navigation and actions; hiding a button is only a UX measure, not authorization.
+  // Load the restaurant information this staff account is allowed to see.
+  // The variable data holds that information; later updates replace it with
+  // a newer copy so the screen can show current orders and requests.
   let data = await api('staff');
   const allowed = sections[data.role];
   const isAdmin = data.role === 'admin';
@@ -349,10 +352,14 @@ export async function staffPage(slug, view) {
   // changes markup only: writes must go through events.js and refresh.js.
   function render() {
     content.classList.toggle('service-content', active === 'Service' && !denied);
+    // If someone opens a staff page their account cannot use, explain that
+    // access is denied and offer a return link instead of showing that screen.
     if (denied) {
       content.innerHTML = '<section class="empty"><h2><span data-copy="Permission denied">Permission denied</span></h2><p><span data-copy="Your staff role can’t open this page.">Your staff role can’t open this page.</span></p><a class="button" href="/staff/' + slug + '"><span data-copy="Return to your staff dashboard">Return to your staff dashboard</span></a></section>';
       return;
     }
+    // The Orders page has a search box and filters. Keep those controls in
+    // place while updating results so staff do not lose what they are typing.
     if (active === 'Orders') {
       if (!document.querySelector('#order-results')) {
         content.innerHTML = orderLookup();
@@ -360,6 +367,8 @@ export async function staffPage(slug, view) {
       }
       orderResults(); return;
     }
+    // Send the latest information to the Kitchen page builder. It turns the
+    // orders into the New, In progress and Recently ready columns.
     if (active === 'Kitchen') content.innerHTML = kitchen();
     if (active === 'Service') {
       const existingLookup = content.querySelector('.service-order-lookup');

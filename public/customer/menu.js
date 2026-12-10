@@ -27,9 +27,13 @@ export function createMenu(getContext) {
 
     const list = document.querySelector('#menu-list');
     if (!list) return;
+    // Choose what the customer can see right now: the selected category plus
+    // any words typed in Search. The restaurant’s saved menu is not changed.
     const found = data.menu.filter(item => (!category || item.category === category)
       && (item.name + ' ' + item.description + ' ' + item.dietary).toLowerCase().includes(search.toLowerCase()));
     const dish = item => {
+      // Use the dish’s photo when it has one. Otherwise leave the category icon
+      // visible so a customer can still recognize a drink, meal, side or dessert.
       const photo = item.image || photos[item.id];
       const symbol = categorySymbol(data.categories.find(row => row.id === item.category)?.name);
       return '<article class="dish"><div class="dish-photo"><span class="dish-category-symbol">' + categoryIcon(symbol) + '<span>' + esc(symbol.label) + '</span></span>' + (photo ? '<img src="' + esc(photo) + '" alt="" width="96" height="96" loading="lazy" referrerpolicy="no-referrer">' : '') + '</div><div class="dish-details"><h3>' + esc(item.name) + '</h3><p>' + esc(item.description) + '</p>'
@@ -44,6 +48,8 @@ export function createMenu(getContext) {
     list.innerHTML = found.length ? [...groups.values()].filter(group => group.items.length).map(group =>
       '<section class="menu-group"><h2>' + esc(group.name) + '</h2><div class="dish-grid">' + group.items.map(dish).join('') + '</div></section>').join('')
       : '<p class="empty">No dishes match your search.</p>';
+    // If a photo cannot load, remove the failed picture so the category icon
+    // underneath is shown instead of a broken-image symbol.
     list.querySelectorAll('img').forEach(img => img.addEventListener('error', () => img.remove(), { once: true }));
     document.querySelectorAll('[data-category]').forEach(button => {
       const selected = button.dataset.category === category;

@@ -22,6 +22,8 @@ export function createPaymongoCheckout({ client, mutate, orderView }) {
       const order = owned(current);
       return structuredClone(order);
     });
+    // If this order is already paid, return that result straight away. The
+    // customer does not need another QR and should not be asked to pay twice.
     if (snapshot.payment.status === 'paid') return { order: orderView(snapshot) };
     // Check an existing intent before replacing an expired QR or releasing Kitchen.
     if (snapshot.payment.provider?.intentId) {
@@ -48,6 +50,9 @@ export function createPaymongoCheckout({ client, mutate, orderView }) {
         // audit entry; repeated checks return the same paid order without adding another
         // payment. The API derives kitchenReleased from that stored paid state.
         if (intent.paid && intent.status === 'succeeded' && order.payment.status !== 'paid') {
+          // PayMongo has confirmed the right payment. Mark the order paid and
+          // record when it happened. Kitchen eligibility will now include this order;
+          // a guest pressing Check payment alone can never cause this step.
           order.payment.status = 'paid';
           order.payment.paidAt = new Date().toISOString();
           current.audit.push({ action: 'paymongo-test-paid', actor: 'provider-verified', subject: order.id, branch: order.branch, at: order.payment.paidAt });
@@ -64,6 +69,8 @@ export function createPaymongoCheckout({ client, mutate, orderView }) {
     const reserved = await mutate(slug, current => {
       const order = owned(current);
       if (order.payment.status === 'paid') return { paid: true, order: structuredClone(order) };
+      // If the saved QR is still usable, send it back instead of making another.
+      // An expired payment must continue below to generate a replacement.
       if (order.payment.status === 'pending' && order.payment.provider && Date.parse(order.payment.provider.expiresAt) > Date.now()) return { existing: structuredClone(order.payment.provider), order: structuredClone(order) };
       requireThat(!order.payment.creatingAt || Date.now() - order.payment.creatingAt > 60000, 'A QR is being generated. Try again shortly.', 409);
       order.payment.creatingAt = Date.now();

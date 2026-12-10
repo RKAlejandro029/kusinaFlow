@@ -13,6 +13,8 @@ export function sqliteStore(path) {
     // Return a detached parsed snapshot and version, or null when absent.
     // api.mutate() edits this copy, then supplies its version to save().
     get(slug) {
+      // Look up this restaurant in the local database. If found, turn its saved
+      // text back into restaurant information and return its version with it.
       const row = read.get(slug);
       return row ? { version: row.version, state: JSON.parse(row.data) } : null;
     },

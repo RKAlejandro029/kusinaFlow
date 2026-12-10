@@ -36,10 +36,14 @@ export function keepViewSynced(refresh, showProblem, env = globalThis) {
     // and over. Keep the schedule alive so visibility/online wake-ups can resume.
     if (document.hidden) { schedule(); return; }
     if (navigator.onLine === false) { offline(); schedule(); return; }
+    // An update is already running. Wait for it instead of starting another
+    // one on top; remember an urgent wake-up so it can run immediately afterward.
     if (pending) { queued ||= immediate; return; }
     window.clearTimeout(timer);
     pending = true;
     try {
+      // Let the page fetch and display the latest restaurant information. A
+      // success resets the failure count so updates return to their normal speed.
       await refresh();
       failures = 0;
     // refresh() rejects for API or rendering failures. Pass the failure to the

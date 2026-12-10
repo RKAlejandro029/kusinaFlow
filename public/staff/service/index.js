@@ -25,6 +25,9 @@ export function createServiceIndex(getContext) {
     const request = entry => '<article class="service-request-row"><div><strong>Table ' + esc(entry.tableName) + '</strong><p>' + (entry.kind === 'bill' ? 'Checkout requested' : esc(assistanceLabel(entry.kind)))
       + '</p><small>' + (serviceDay(entry.createdAt) < serviceDay(Date.now()) ? esc(serviceDate.format(new Date(entry.createdAt))) + ' · ' : '') + time(entry.createdAt) + '</small></div><div>'
       + (entry.kind === 'bill' ? '<button class="button light small" data-service-table="' + esc(entry.table) + '">View bill</button>' : assistanceActions(entry)) + '</div></article>';
+    // Build the crew’s to-do list in a useful order: deliver ready food, help
+    // guests, handle bills, review pay-after orders, collect cash and resolve
+    // kitchen problems. Empty task groups are left out to reduce clutter.
     const tasks = section('Ready to serve', ready.length, tickets(ready), 'ready')
       + section('Guests need help', assistance.length, assistance.map(request).join(''), 'help')
       + section('Checkout requests', bills.length, bills.map(request).join(''), 'bill')

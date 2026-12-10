@@ -2,6 +2,83 @@
 
 The browser uses native JavaScript modules. Both `npm run dev` (Next.js) and `npm run demo` load the same feature files. The server still owns authorization, payment validation, and order transitions.
 
+## Source folder map for the team
+
+Project root on Ralph's computer: `C:\Users\ralph\Desktop\KusinaFlow\kusinaFlow`.
+Other team members use their own checkout folder. Work on the `Ralph` Git branch.
+
+```text
+kusinaFlow/                         # Project root; run npm commands here
+  app/                             # Next.js entry points and API routes
+    layout.tsx                     # Shared document and stylesheet loading
+    [[...path]]/                   # Page routes that host the browser app
+    api/[...action]/               # Passes requests to the server API
+  public/                          # Code and assets sent to the browser
+    app.js                         # Starts the app; routes login/customer/staff pages
+    sync.js                        # Automatic updates and cross-tab wake-ups
+    site.css                       # Shared/customer styles
+    i18n.js                        # English/Filipino text
+    sales.js                       # Sales reports and chart rendering
+    staff.js                       # Small entry that loads staff/index.js
+    staff/
+      index.js                     # Staff startup, shared state and page switching
+      sidebar.js                   # Navigation appearance, collapse and animation
+      events.js                    # Handles staff clicks, filters and submitted forms
+      refresh.js                   # Fetches changes and refreshes after saves
+      dialogs.js                   # Shared popup shell and price/tax previews
+      forms.js                     # Fields for editing dishes, tables, staff and settings
+      shared.js                    # Common staff labels and reusable controls
+      styles.css                   # Staff page and sidebar styles
+      service/
+        index.js                   # Service floor and crew task list
+        table-map.js               # Table colors, notices and floor counts
+        table-details.js           # Table popup, orders, requests and clear-table access
+        requests.js                # Claim/resolve assistance-request buttons
+      kitchen/index.js             # New, preparing and ready kitchen queues
+      orders/
+        ticket.js                  # Order cards and preparation/serving/payment buttons
+        lookup.js                  # Search and status/payment/date filters
+      menu/index.js                # Menu and category administration
+      tables/index.js              # Table and branch administration
+      overview/index.js            # Administrator overview
+      payments/index.js            # Staff payment records
+      team/index.js                # Staff account list
+      promotions/index.js          # Promotions list
+      settings/index.js            # Restaurant settings summary
+    customer/
+      index.js                     # Customer visit, navigation and button/form handling
+      menu.js                      # Menu, category icons, search and customization
+      cart.js                      # Basket, quantities and item-note editor
+      checkout.js                  # Order review and duplicate-attempt recovery
+      order-tracking.js            # Status timeline, bills, splits and feedback forms
+      assistance.js                # Customer help-request choices
+      payment.js                   # PayMongo sandbox QR display/check/renewal
+    shared/
+      api.js                       # Sends requests and turns failures into page errors
+      formatting.js                # Currency, dates, labels and safe text formatting
+  server/                          # Trusted server-side rules; never browser secrets
+    api.mjs                        # Routes requests, checks access and returns responses
+    orders.mjs                     # Quotes, order stages, bill splits and payment rules
+    manage.mjs                     # Saves menu/table/staff/configuration changes
+    auth.mjs                       # Staff authentication and session handling
+    store.mjs                      # Supabase storage adapter and initial demo seeding
+    sqlite.mjs                     # Persistent local demo database adapter
+    seed.mjs                       # Starter demo menu and restaurant data
+    demo.mjs                       # Local demo HTTP server and asset allowlist
+    paymongo-demo.mjs              # Starts the separate PayMongo sandbox app
+    paymongo-checkout.mjs          # Order ownership, QR creation and payment verification
+    paymongo-test.mjs              # Server-to-PayMongo test API calls
+  scripts/                         # Explicit setup/test/data-maintenance commands
+  test/                            # Automated behavior and regression checks
+  supabase/migrations/             # Database setup SQL
+  docs/                            # Source guide, setup notes and verification records
+```
+
+Kitchen actions do not live in a separate `kitchen/orders.js`: the buttons come from
+`staff/orders/ticket.js`, clicks go through `staff/events.js`, and the server checks
+and saves the requested change. Automatic updates live in `public/sync.js`, not
+inside `public/shared/`.
+
 | Change | File under `public/` |
 | --- | --- |
 | Application routing, login, home page | `app.js` |
