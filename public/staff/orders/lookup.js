@@ -2,6 +2,9 @@
 // Filter values stay here; each render reads the latest server snapshot.
 export function createOrderLookup(getContext) {
   let orderSearch = '', orderStatus = '', orderPayment = '', orderDate = '';
+  // Apply the current text/status/payment/date filters to the latest orders.
+  // Dates are evaluated in UTC+8 to match Philippine service days. Pass matches
+  // to the shared ticket renderer; filtering never changes stored orders.
   function orderResults() {
     const { data, branch, ticket, empty, select, labels, esc } = getContext();
     const dateString = instant => new Date(Date.parse(instant) + 8 * 3600000).toISOString().slice(0, 10);
@@ -18,6 +21,9 @@ export function createOrderLookup(getContext) {
       + (data.role === 'kitchen' ? '' : select('order-payment', 'Payment', [['', 'Any payment'], ['pending', 'Awaiting payment'], ['paid', 'Paid'], ['refunded', 'Refunded'], ['failed', 'Failed']], orderPayment))
       + '<label><span data-copy="Order date (PH time)">Order date (PH time)</span><input type="date" id="order-date" value="' + esc(orderDate) + '"></label></div><div id="order-results"></div>';
   }
+  // Attach handlers after lookup markup has been mounted. Keep filter values
+  // in this feature closure, then replace only results while staff type so input
+  // focus and partially entered searches survive background updates.
   function bindOrderLookup() {
     document.querySelector('#order-search').value = orderSearch;
     document.querySelector('#order-search').oninput = e => { orderSearch = e.target.value; orderResults(); };

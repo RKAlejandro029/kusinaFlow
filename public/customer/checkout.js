@@ -2,10 +2,16 @@
 import { esc } from '../shared/formatting.js';
 
 export function createCheckout(getContext) {
+  // Ask /api/quote for authoritative availability, options and totals before
+  // showing review. If the same attempt already created an order, recover it
+  // instead of offering another submission. API errors propagate to the caller.
   async function checkout(choice = 'cash') {
     const state = getContext();
     const { cart, api, finishCheckout, dialog, upsertOrder, notify, remember, attemptKey, modal, data, linesHTML, totals, orderNote } = getContext();
 
+    // Use cart content as the retry identity. An unchanged cart retains its
+    // checkout key; changing it creates a fresh key. The server uses that key with
+    // the guest session to return the original order after a repeated submission.
     const signature = JSON.stringify(cart);
     const quote = await api('quote', { lines: cart, ...(signature === state.checkoutSignature ? { key: state.checkoutKey } : {}) }, 'POST');
     if (quote.existingOrder) {
@@ -32,6 +38,9 @@ export function createCheckout(getContext) {
       + '<div class="actions"><button class="button"><span data-copy="Place order">Place order</span></button><button type="button" class="button light" data-guest="cart"><span data-copy="Edit cart">Edit cart</span></button></div><p class="feedback" role="status"></p></form>');
   }
 
+  // Called only after an order is created/recovered. Remember the order for
+  // this visit, then clear cart, notes and checkout attempt. Write through context
+  // setters so both the controller and persisted session cart agree.
   function finishCheckout(order) {
     const state = getContext();
     const { data, syncCart, remember, orderNoteKey, attemptKey } = getContext();

@@ -13,6 +13,10 @@ export function publishUpdate() {
   } catch { /* Polling continues when browser messaging is restricted. */ }
 }
 
+// Schedule visible-page refreshes every 1.5 seconds, plus wake-ups after writes,
+// reconnection and returning to the tab. Only one refresh runs at a time; coalesce
+// extra wake-ups into one follow-up instead of launching overlapping requests.
+// Return dispose() for callers that unmount a page; it releases timers/listeners.
 export function keepViewSynced(refresh, showProblem, env = globalThis) {
   const { window, document, navigator } = env;
   let pending = false, queued = false, stopped = false, failures = 0, timer;
@@ -20,12 +24,16 @@ export function keepViewSynced(refresh, showProblem, env = globalThis) {
   let channel;
   try { channel = typeof env.BroadcastChannel === 'function' ? new env.BroadcastChannel(channelName) : null; } catch { /* Polling is the fallback. */ }
   const offline = () => showProblem('Offline · This view is out of date.');
+  // Use exponential backoff after failures, capped at 15 seconds. This avoids
+  // hammering an unavailable server while still recovering automatically.
   function schedule() {
     window.clearTimeout(timer);
     if (!stopped) timer = window.setTimeout(() => void check(), Math.min(15000, interval * 2 ** failures));
   }
   async function check(immediate = false) {
     if (stopped) return;
+    // Hidden tabs and offline browsers do not fetch stale operational data over
+    // and over. Keep the schedule alive so visibility/online wake-ups can resume.
     if (document.hidden) { schedule(); return; }
     if (navigator.onLine === false) { offline(); schedule(); return; }
     if (pending) { queued ||= immediate; return; }
@@ -34,6 +42,8 @@ export function keepViewSynced(refresh, showProblem, env = globalThis) {
     try {
       await refresh();
       failures = 0;
+    // refresh() rejects for API or rendering failures. Pass the failure to the
+    // page-specific connection handler, then back off. Do not claim a successful sync.
     } catch (error) {
       failures = Math.min(4, failures + 1);
       showProblem('Connection lost · This view is out of date.', error);

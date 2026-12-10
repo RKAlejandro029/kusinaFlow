@@ -2,6 +2,10 @@
 import { esc, currency, manilaClock } from '../shared/formatting.js';
 
 export function createProviderPayment({ api, modal, upsertOrder, dialog }) {
+  // Called after sandbox checkout or when reopening payment. POST the order ID
+  // to the server, which verifies ownership and creates/reuses a provider QR.
+  // Render only its returned result; a paid order closes this dialog immediately.
+  // Request errors reject to the customer controller, which displays feedback.
   async function openProviderPayment(order) {
     const result = await api('paymongo-test/create', { id: order.id }, 'POST');
     upsertOrder(result.order);
@@ -18,8 +22,14 @@ export function createProviderPayment({ api, modal, upsertOrder, dialog }) {
       + '<div class="provider-actions"><button class="button" type="button" data-provider-renew data-provider-pay="' + esc(order.id) + '" hidden>Generate new QR</button><a class="button" data-provider-simulator href="' + esc(qr.testUrl) + '" target="_blank" rel="noopener noreferrer">Open test simulator</a>'
       + '<button class="button light" type="button" data-provider-check="' + esc(order.id) + '">Check payment status</button></div>'
       + '<p class="provider-help">Payment updates automatically. Your order goes to Kitchen once confirmed.</p></section>');
+    // Remember which order this dialog belongs to. A later background check must
+    // not close or rewrite a dialog the customer has opened for a different task.
     dialog.dataset.providerOrder = order.id;
   }
+  // Ask the server to retrieve/validate PayMongo status, then publish its order.
+  // The browser never submits a paid=true claim. Paid closes the matching dialog;
+  // expired hides QR/download/simulator links and offers renewal through the same
+  // openProviderPayment path. quiet keeps background checks from changing pages.
   async function checkProviderPayment(id) {
     const { order } = await api('paymongo-test/check', { id }, 'POST');
     upsertOrder(order, { quiet: true });

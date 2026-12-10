@@ -2,6 +2,9 @@
 import { esc, currency } from '../../shared/formatting.js';
 
 export function createMenuIndex(getContext) {
+  // Read the selected menu and list its categories/dishes plus branches using it.
+  // Edit/Add buttons emit data-edit for forms.js; availability/archive buttons
+  // emit data-task for events.js. This function reads data and returns HTML only.
   function menu() {
     const { data, selectedMenu, select, edit, toolbar, table, command } = getContext();
 

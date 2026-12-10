@@ -1,5 +1,8 @@
 import { demoRestaurant } from './seed.mjs';
 
+// Production storage adapter used by hosted.mjs. It calls existing Supabase RPCs
+// with a server-only key; browser code talks to api.mjs instead of using this key.
+// Both this adapter and sqlite.mjs implement get/save so API rules stay identical.
 export function postgresStore({ url, key }) {
   async function rpc(name, params) {
     const response = await fetch(url + '/rest/v1/rpc/' + name, {
@@ -7,6 +10,8 @@ export function postgresStore({ url, key }) {
       headers: { apikey: key, ...(!key.startsWith('sb_secret_') ? { Authorization: 'Bearer ' + key } : {}), 'Content-Type': 'application/json' },
       body: JSON.stringify(params)
     });
+    // A transport/RPC failure rejects to the API boundary. A successful write
+    // may instead return false for a version conflict, allowing mutate() to retry.
     if (!response.ok) throw new Error('Supabase operation failed (' + response.status + ')');
     return response.json();
   }
@@ -16,6 +21,9 @@ export function postgresStore({ url, key }) {
   };
 }
 
+// Populate only a missing local demo restaurant. Changing seed.mjs does not
+// overwrite an existing database; expand-demo-menu.mjs adds missing sample dishes
+// explicitly while retaining existing menu edits, sessions and orders.
 export async function seedDemo(store) {
   const demo = demoRestaurant();
   if (!await store.get(demo.slug)) await store.save(demo.slug, -1, demo);

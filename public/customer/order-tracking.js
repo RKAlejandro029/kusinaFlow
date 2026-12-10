@@ -3,6 +3,9 @@ import { esc, currency, badge, labels, time } from '../shared/formatting.js';
 import { ui } from '../i18n.js';
 
 export function createOrderTracking(getContext) {
+  // Format the immutable order/quote line snapshot, including chosen add-ons
+  // and kitchen notes. Escape text before inserting HTML so user-entered notes
+  // cannot become markup. Currency receives recorded centavos.
   function linesHTML(order) {
 
     return '<ul class="order-lines">' + order.items.map(item => '<li><div><strong>' + item.quantity + ' × ' + esc(item.name) + '</strong>'
@@ -10,6 +13,9 @@ export function createOrderTracking(getContext) {
       + (order.orderNote ? '<p class="order-notice"><strong><span data-copy="Whole-order note">Whole-order note</span></strong><span>' + esc(order.orderNote) + '</span></p>' : '');
   }
 
+  // Render the dining summary and each returned order’s status, timeline and
+  // payment controls. API snapshots decide eligibility; buttons dispatch to the
+  // customer controller for reorder, bill/split, payment or feedback actions.
   function showOrders() {
     const { data, content, linesHTML, totals } = getContext();
 
@@ -65,6 +71,9 @@ export function createOrderTracking(getContext) {
     }).join('') + '</div>' : '<p class="empty">No orders yet. Browse the menu to start an order.</p>';
   }
 
+  // Open the recorded bill or payment acknowledgement. Distinguish outstanding
+  // balance, split shares and sandbox payment wording; this display is not a new
+  // payment request and does not alter the order’s stored total.
   function billDetails(order, paid) {
     const { modal, data, linesHTML, totals, icon, manilaClock } = getContext();
 
@@ -83,6 +92,9 @@ export function createOrderTracking(getContext) {
           + (data.billRequests?.includes(order.id) ? '<p class="bill-requested"><span data-copy="Bill requested">Bill requested</span></p>' : '<button class="button" data-bill="' + order.id + '"><span data-copy="Request bill out">Request bill out</span></button>')));
   }
 
+  // Build the feedback form for the selected order. The controller submits
+  // ratings/text to the API, which checks visit ownership and prevents duplicates.
+  // The rendered form alone is not authorization to rate another guest’s order.
   function feedbackDialog(order) {
     const { modal, feedbackCategories } = getContext();
 
@@ -96,6 +108,9 @@ export function createOrderTracking(getContext) {
       + '<button class="button">Send feedback</button><p class="feedback" role="status"></p></form>');
   }
 
+  // Collect equal-share diners or custom share amounts for an unpaid bill.
+  // The controller submits the form; server splitOrder() validates allocation
+  // against the recorded total and payment state before storing any shares.
   function splitDialog(order) {
     const { modal, dialog } = getContext();
 

@@ -2,6 +2,9 @@
 import { esc } from '../shared/formatting.js';
 
 export function createForms(getContext) {
+  // Called by events.js for a data-edit button. Resolve the record from current
+  // context, choose its field layout, and hand the HTML to dialogs.form().
+  // This builds editors only; events.js handles conversion and submission.
   function editForm(type, id) {
     const { data, form, select, area, menuItem, selectedMenu, notify, field, check, showModal } = getContext();
 

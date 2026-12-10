@@ -2,6 +2,9 @@
 import { esc } from '../../shared/formatting.js';
 
 export function createTablesIndex(getContext) {
+  // Render table setup and branch configuration using the latest snapshot.
+  // Buttons open editors or table-entry QR dialogs through events.js. Creating a
+  // table affects later guest visits; a QR here opens the menu, not a payment.
   function tables() {
     const { data, serviceTableMap, toolbar, edit, table, branch } = getContext();
 

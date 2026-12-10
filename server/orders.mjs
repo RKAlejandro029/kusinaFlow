@@ -1,9 +1,14 @@
 import { randomUUID } from 'node:crypto';
 
+// Expected business-rule failure with an HTTP status (400 by default). The API
+// handler catches this class and returns its message; it is not a server crash.
 export class InputError extends Error {
   constructor(message, status = 400) { super(message); this.status = status; }
 }
 
+// Reusable business-rule guard. A failed condition throws InputError immediately,
+// stopping the current mutation before it can be saved. Callers choose 403 for
+// forbidden actions, 404 for missing resources or 409 for stale/conflicting state.
 export function requireThat(condition, message, status) {
   if (!condition) throw new InputError(message, status);
 }
@@ -22,6 +27,9 @@ export const transitions = {
   completed: {}, rejected: {}, cancelled: {}
 };
 
+// Rebuild the bill from stored menu prices and valid option IDs, never from
+// browser-supplied prices. All amounts are integer centavos; tax/service rates
+// are basis points. Reject unavailable dishes or invalid quantities/options.
 export function makeQuote(state, lines) {
   requireThat(Array.isArray(lines) && lines.length > 0 && lines.length <= 30, 'Add between 1 and 30 cart lines.');
   const items = lines.map(line => {
@@ -46,9 +54,16 @@ export function makeQuote(state, lines) {
 
 export const awaitingServiceApproval = order => order.payAfter === true && !order.serviceApprovedAt
   && order.payment.status === 'pending' && order.status === 'received';
+// Shared release rule consumed by API snapshots and kitchen views: fully paid
+// orders may proceed, or an eligible pay-after order may proceed once Service
+// approved it. Preparation status alone is not proof of payment/approval.
 export const releasedToKitchen = order => order.payment.status === 'paid'
   || (order.payAfter === true && Boolean(order.serviceApprovedAt) && !['rejected', 'cancelled'].includes(order.status));
 
+// Create one order for a guest session and checkout key. First recover any
+// existing matching attempt, then validate the current quote against expectedTotal.
+// A changed total throws 409 for customer review. The new order starts pending;
+// recording it does not itself release an unpaid pay-now order to Kitchen.
 export function placeOrder(state, { table, session, method, timing, key, lines, expectedTotal, catalog = state, pausedMessage = '' }) {
   requireThat(typeof key === 'string' && /^[a-z0-9-]{16,64}$/i.test(key), 'Refresh checkout and try again.');
   const prior = state.orders.find(order => order.session === session.id && order.key === key);
@@ -67,6 +82,9 @@ export function placeOrder(state, { table, session, method, timing, key, lines, 
   return order;
 }
 
+// Validate the requested preparation transition against current stage and staff
+// role, then record history. Invalid/stale/unauthorized transitions throw to the
+// API boundary; the frontend must refresh rather than force a local status.
 export function updateStatus(order, role, status, reason) {
   const choices = transitions[order.status];
   requireThat(typeof status === 'string' && choices && Object.hasOwn(choices, status) && choices[status].includes(role), 'This status change is unavailable for your role or order stage.', 403);
@@ -94,6 +112,9 @@ function share(total, weights) {
   });
 }
 
+// Allocate the recorded total across bill shares while preserving centavos.
+// Reject invalid shares or attempts that would change an already-paid allocation.
+// The shares become the source of remaining-balance calculations.
 export function splitOrder(order, input) {
   requireThat(order.payment.status === 'pending' && !['rejected', 'cancelled'].includes(order.status) && !order.splits.some(split => split.paid), 'This order can no longer be split.');
   requireThat(Array.isArray(input.diners) && input.diners.length >= 2 && input.diners.length <= 12, 'Enter between 2 and 12 diners.');
@@ -124,6 +145,9 @@ export function renewTestPayment(order, demo) {
   order.payment.testExpiresAt = new Date(Date.now() + 15 * 60000).toISOString();
 }
 
+// Record permitted cash or local simulated payment outcomes using server state.
+// This is separate from PayMongo verification: the provider checkout handler
+// confirms its own paid state and cannot be approved by a guest button claim.
 export function payOrder(order, actor, input, demo) {
   requireThat(!['rejected', 'cancelled'].includes(order.status) && order.payment.status !== 'refunded', 'This order cannot be paid.');
   if (actor === 'guest') {

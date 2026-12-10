@@ -1,10 +1,16 @@
 // Test-key-only provider client used by the isolated sandbox checkout.
 const endpoint = 'https://api.paymongo.com/v1';
 
+// Server-only adapter. Validate test-key prefixes before issuing any request.
+// Keys are used in Authorization headers and never returned to the browser.
+// The injected fetcher allows tests to exercise responses without provider calls.
 export function createPayMongoTestClient({ secretKey, publicKey, fetcher = fetch }) {
   if (!/^sk_test_[A-Za-z0-9]+$/.test(secretKey || '') || !/^pk_test_[A-Za-z0-9]+$/.test(publicKey || '')) {
     throw new Error('PayMongo test keys are required. Live keys are not supported.');
   }
+  // Send a bounded provider request and require an explicit test-mode resource.
+  // HTTP failures, malformed responses, live resources or timeouts throw; the
+  // checkout handler propagates them through the API without declaring payment.
   async function request(path, key, attributes) {
     const response = await fetcher(endpoint + path, {
       method: attributes ? 'POST' : 'GET',
@@ -19,6 +25,9 @@ export function createPayMongoTestClient({ secretKey, publicKey, fetcher = fetch
     return body.data;
   }
   return {
+    // Build an intent from the server’s amount, create a QR Ph method with a
+    // 15-minute validity period, and attach it. Validate image, trusted simulator
+    // host and expiry before returning QR display data to the checkout handler.
     async createQr({ amount, description }) {
       if (!Number.isSafeInteger(amount) || amount < 100) throw new Error('Amount must be at least PHP 1.00 in centavos.');
       const intent = await request('/payment_intents', secretKey, {
@@ -44,6 +53,9 @@ export function createPayMongoTestClient({ secretKey, publicKey, fetcher = fetch
       return { intentId: intent.id, imageUrl: code.image_url, testUrl: testUrl.href,
         expiresAt: new Date(expiry).toISOString(), status: attached.attributes.status };
     },
+    // Retrieve canonical payment state by saved intent ID. For unpaid intents,
+    // also retrieve the source when available to detect early expiry. Return only
+    // verification fields; do not expose provider client keys or full raw responses.
     async retrieveIntent(intentId, { sourceId } = {}) {
       if (!/^pi_[A-Za-z0-9]+$/.test(intentId || '')) throw new Error('Choose a valid payment intent ID.');
       const intent = await request('/payment_intents/' + encodeURIComponent(intentId), secretKey);

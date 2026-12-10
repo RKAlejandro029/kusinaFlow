@@ -2,6 +2,9 @@
 import { esc, currency } from '../shared/formatting.js';
 import { ui } from '../i18n.js';
 
+// Choose a semantic category icon from the configured category name. This is
+// a visual fallback, not product recognition: an item without a photo inherits
+// its category symbol. Unrecognized categories use the main-dish symbol.
 function categorySymbol(name = '') {
   const value = name.toLowerCase();
   if (/drink|beverage|coffee|tea|inumin/.test(value)) return { label: 'Drink', path: '<path d="M6 8h12l-2 13H8L6 8ZM5 8h14M13 8l2-6h4M9 12h6"/>' };
@@ -16,6 +19,9 @@ function categoryIcon(symbol) {
 }
 
 export function createMenu(getContext) {
+  // Filter current menu items by selected category and search text, then group
+  // them under category headings. Keep the icon behind any photo; removing a broken
+  // image reveals it. Buttons emit data-item/data-quick-add for the controller.
   function refreshMenu() {
     const { data, category, search, photos } = getContext();
 
@@ -61,6 +67,9 @@ export function createMenu(getContext) {
     refreshCart();
   }
 
+  // Open quantity, add-ons and kitchen-note fields for an available item.
+  // The displayed total helps the guest choose; checkout still re-quotes all
+  // prices on the server before placing an order.
   function customize(item) {
     const { data, modal, dialog, amount } = getContext();
 

@@ -2,6 +2,9 @@
 import { currency, badge } from '../../shared/formatting.js';
 
 export function createPaymentsPage(getContext) {
+  // Display stored payment records and reuse the common permitted order actions.
+  // Collection/refund buttons open confirmation handling in events.js. Rendering
+  // a record does not contact PayMongo or confirm a transaction by itself.
   function payments() {
     const { toolbar, table, data, orderActions } = getContext();
     return toolbar('Payment records') + table(['Order', 'Method', 'Total', 'Status', 'Recorded', 'Action'],

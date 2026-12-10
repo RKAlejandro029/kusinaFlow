@@ -1,6 +1,9 @@
 // Customer assistance options; disables duplicate requests until the previous request is resolved.
 
 export function createAssistance(getContext) {
+  // Present assistance choices permitted for this restaurant and visit. Mark
+  // already-open request types unavailable to avoid duplicate waiter/water calls.
+  // Buttons return to the controller, then the API creates the visit-bound request.
   function showAssistance() {
     const { modal, assistanceOptions, data } = getContext();
 

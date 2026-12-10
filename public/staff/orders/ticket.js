@@ -2,6 +2,9 @@
 import { esc, time, badge, currency } from '../../shared/formatting.js';
 
 export function createOrdersTicket(getContext) {
+  // Decide which controls to display from role, screen, payment, preparation
+  // stage and serving ownership. data-task/data-status carry the requested action
+  // to events.js; API rules are the final authority if state changes after rendering.
   function orderActions(order) {
     const { orderSteps, data, active, kitchenStation, command, edit } = getContext();
 
@@ -45,6 +48,9 @@ export function createOrdersTicket(getContext) {
       + (extraActions ? '<details class="ticket-more"><summary><span data-copy="More actions">More actions</span></summary><div class="actions">' + extraActions + '</div></details>' : '') + '</div>';
   }
 
+  // Render a reusable order ticket for Kitchen, Service and administrator views.
+  // Use the recorded order items and timestamps, highlight unresolved issues, and
+  // append orderActions() controls. No database write occurs during rendering.
   function ticket(order) {
     const { data, branch, active, serviceDay, serviceDate, kitchenStation, stationFor, command, orderActions } = getContext();
 

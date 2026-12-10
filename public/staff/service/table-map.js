@@ -24,6 +24,9 @@ export function createServiceTableMap(getContext) {
         const bill = requests.some(entry => entry.kind === 'bill');
         const ready = orders.some(order => !(order.kitchenIssue && !order.kitchenIssue.resolvedAt)
           && (order.status === 'ready' || (order.status === 'preparing' && order.kitchenReleased && order.items.some(item => item.readyAt))));
+        // Choose one dominant color in priority order: disabled, assistance, food ready,
+        // checkout, occupied, empty. Keep all attention notices visible, so a table with
+        // both ready food and a service request does not lose either task.
         const state = !row.active ? 'disabled' : help ? 'help' : ready ? 'ready' : bill ? 'bill' : active || orders.length ? 'open' : 'free';
         const notices = [help && 'Needs service', ready && 'Ready to serve', bill && 'Checkout requested'].filter(Boolean);
         if (!notices.length) notices.push({ disabled: 'Disabled', open: 'Occupied', free: 'Empty' }[state]);

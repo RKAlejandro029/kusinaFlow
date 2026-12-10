@@ -2,6 +2,9 @@
 import { currency, esc } from '../../shared/formatting.js';
 
 export function createOverviewIndex(getContext) {
+  // Summarize setup, operational counts, attention tickets and recent feedback
+  // for administrators. Reuse existing tickets/links to reach the owning feature
+  // rather than implementing a second order or payment workflow on the overview.
   function overview() {
     const { data, edit, basePath, toolbar, slug, ticket, empty, table } = getContext();
 

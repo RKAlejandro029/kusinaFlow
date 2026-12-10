@@ -9,12 +9,18 @@ import { qrSVG } from './qr.mjs';
 import { sqliteStore } from './sqlite.mjs';
 import { seedDemo } from './store.mjs';
 
+// Compose the local HTTP app from SQLite, shared API rules and browser assets.
+// Tests inject ':memory:' and optional fake providers. demo:paymongo injects the
+// test-key client with its own sandbox database; it does not use Supabase state.
 export async function createDemo({ path = new URL('../data/demo.sqlite', import.meta.url), origin, paymongoClient } = {}) {
   if (path instanceof URL) await mkdir(new URL('.', path), { recursive: true });
   const store = sqliteStore(path instanceof URL ? path : String(path));
   await seedDemo(store);
   const api = createApi({ store, origin, demoEnabled: true, demoSecret: randomBytes(32), paymongoClient });
   const assets = { '/app.js': 'text/javascript', '/staff.js': 'text/javascript', '/sync.js': 'text/javascript', '/i18n.js': 'text/javascript', '/sales.js': 'text/javascript', '/site.css': 'text/css', '/logo.svg': 'image/svg+xml' };
+  // Explicit module allowlist: every imported feature must be served as JS, not
+  // the HTML fallback. Add new files here; frontend-features.test.mjs checks MIME
+  // types for all modules. Do not replace this with arbitrary filesystem access.
   for (const path of [
   "/staff/dialogs.js",
   "/staff/events.js",

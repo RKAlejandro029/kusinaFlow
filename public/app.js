@@ -16,6 +16,9 @@ export const restaurant = root.dataset.restaurant || (localDemo ? 'mesa-demo' : 
 setApiContext({ slug: restaurant });
 
 export const brand = '<a class="brand" href="/"><img src="/logo.svg" width="34" height="34" alt=""><span>Kusina<b>Flow</b></span></a>';
+// Mount the shared page frame: brand, language/theme controls, feature body,
+// footer and live toast. Controllers fill their feature containers inside it;
+// this helper renders markup without fetching or writing restaurant data.
 export function shell(body, right = '') {
   const theme = '<button type="button" class="button light theme-toggle" data-theme-toggle aria-label="Dark mode" data-copy-aria-label="Dark mode" title="Dark mode" data-copy-title="Dark mode" aria-pressed="'
     + (document.documentElement.dataset.theme === 'dark') + '">' + '<svg aria-hidden="true" focusable="false" viewBox="0 0 24 24" width="21" height="21" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M20.7 14.4A8.8 8.8 0 0 1 9.6 3.3a9 9 0 1 0 11.1 11.1Z"/></svg>' + '</button>';
@@ -23,6 +26,8 @@ export function shell(body, right = '') {
     + '<footer><span>KusinaFlow</span><span>' + (localDemo ? 'Built for Filipino restaurants.' : '<a href="/menu-photo-credits.html"><span data-copy="Menu photo credits">Menu photo credits</span></a>') + '</span></footer><div class="toast" role="status" aria-live="polite"></div>';
 }
 let toastTimer;
+// Show transient status/error feedback. API helpers reject; interactive handlers
+// call this to make a rejected action visible instead of reporting success.
 export function notify(message, error = false) {
   const toast = document.querySelector('.toast');
   setCopy(toast, message);
@@ -102,6 +107,8 @@ function legacyGuestDestination(next) {
   return typeof next === 'string' && /^\/(?:restaurant\/[a-z0-9-]+\/table|r\/[a-z0-9-]+)\/[a-zA-Z0-9_-]+$/.test(next) ? next : '';
 }
 
+// Submit staff credentials through /api/login and display failures beside the
+// form. Successful login chooses a return path; only the server assigns roles.
 function authPage(staffAccess = false) {
   const slug = new URLSearchParams(location.search).get('restaurant') || restaurant;
   setApiContext({ slug });
@@ -181,6 +188,10 @@ function recoveryPage(code = '', linkError = false) {
   });
 }
 
+// Application router: inspect URL, set API context and import the customer or
+// staff controller for that route. Initialization errors reach this function's
+// catch, which renders login, table-unavailable or retry UI rather than leaving
+// the page stuck on Opening KusinaFlow. Try again invokes this same entry point.
 async function start() {
   const path = location.pathname.replace(/\/$/, '') || '/';
   const table = path.match(/^\/restaurant\/([a-z0-9-]+)\/table\/([a-zA-Z0-9_-]+)$/) || path.match(/^\/r\/([a-z0-9-]+)\/([a-zA-Z0-9_-]+)$/);
@@ -232,6 +243,8 @@ async function start() {
     }
   }
 }
+// Defer startup until shared exports initialize. Hosted HTTPS pages may register
+// a service worker; local demo mode skips that registration.
 queueMicrotask(start);
 if (!localDemo && location.protocol === 'https:' && 'serviceWorker' in navigator) {
   navigator.serviceWorker.register('/sw.js').catch(() => {});

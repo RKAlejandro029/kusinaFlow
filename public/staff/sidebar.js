@@ -3,6 +3,9 @@ import { adminGroups, adminIcon } from './shared.js';
 import { esc } from '../shared/formatting.js';
 import { ui } from '../i18n.js';
 
+// Return role-filtered links and account controls for the staff shell. The
+// controller intercepts eligible links and switches screens without reloading.
+// Service uses its simpler layout; role filtering here is display, not security.
 export function renderSidebar({ data, allowed, isAdmin, roleName, basePath }) {
   const groups = adminGroups.map(([label, links]) => [label, links.filter(([name]) => allowed.includes(name))]).filter(([, links]) => links.length);
   const sectionLabel = (name, label) => !isAdmin && name === 'Tables' ? 'Tables' : label;
@@ -18,6 +21,10 @@ export function renderSidebar({ data, allowed, isAdmin, roleName, basePath }) {
     + adminIcon('M10 4h9v16h-9M4 12h11m-4-4 4 4-4 4') + '</button></div></div></aside>';
 }
 
+// Bind collapse behavior once after mounting the shell. Read/store the user's
+// local collapsed preference, adapt to the desktop breakpoint and animate icons.
+// Cancel previous animations before a new toggle so rapid clicks do not stack
+// competing transforms. This changes layout only, not the active staff route.
 export function initializeSidebar({ root, data, staffNavigation, desktopStaff, consoleRoot }) {
   const railToggle = root.querySelector('.rail-toggle');
   consoleRoot.dataset.sidebarMotion = 'on';

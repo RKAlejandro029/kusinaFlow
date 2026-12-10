@@ -18,6 +18,9 @@ const hash = token => createHash('sha256').update(token).digest('hex');
 const employeeKey = (slug, id) => hash(slug + ':' + id);
 const emailPattern = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const staffIdPattern = /^[a-z0-9][a-z0-9._-]{2,31}$/;
+// Public order serializer used by guest responses. Derive kitchen eligibility
+// on the server, then remove internal identity, assignment and provider fields.
+// Guest polling needs status/expiry, not another guest’s session or provider QR.
 const orderView = order => {
   const view = { ...order, kitchenReleased: releasedToKitchen(order), awaitingServiceApproval: awaitingServiceApproval(order),
     feedbackSubmitted: Boolean(order.feedback) };
@@ -41,6 +44,9 @@ function setCookie(url, name, value, seconds, path = '/') {
   return name + '=' + value + '; Path=' + path + '; HttpOnly; SameSite=Lax; Max-Age=' + seconds + (url.protocol === 'https:' ? '; Secure' : '');
 }
 
+// Parse bounded JSON input before dispatch. Reject wrong content type, missing
+// body, oversized data or malformed JSON as InputError; the API catch below
+// turns that into an HTTP status plus a safe error message.
 async function readJSON(request) {
   requireThat(request.headers.get('content-type')?.split(';')[0] === 'application/json', 'Send a JSON request.', 415);
   requireThat(request.body, 'Missing request body.');
@@ -84,6 +90,10 @@ export function createApi({ store, origin, defaultSlug, demoEnabled = false, sup
     return data;
   }
 
+  // Run a state change against a freshly loaded restaurant version. Save succeeds
+  // only if nobody wrote that version meanwhile; otherwise reload and retry up to
+  // six times. Callbacks may run repeatedly: keep external/provider calls outside
+  // this callback. Exhaustion throws HTTP 409 so the caller can refresh and retry.
   async function mutate(slug, callback) {
     for (let attempt = 0; attempt < 6; attempt++) {
       const { state, version } = await load(slug);
@@ -118,6 +128,8 @@ export function createApi({ store, origin, defaultSlug, demoEnabled = false, sup
           ({ id, category, name, price, description, image, available, dietary, allergens }));
         return json({ name: state.name, description: state.description, categories: catalog.categories, dishes });
       }
+      // Authenticate credentials and issue a staff cookie. The cookie identifies
+      // later staff requests; each protected route still checks the current role.
       if (action === 'login' && post) {
         const ip = request.headers.get('x-vercel-forwarded-for') || 'local';
         await mutate(slug, current => limit(current, 'login:' + hash(ip), 12));
@@ -172,6 +184,8 @@ export function createApi({ store, origin, defaultSlug, demoEnabled = false, sup
       const user = await auth.user(authToken, state.demo);
       const roleFor = current => user?.role || current.employees.find(row => row.id === user?.id && roles.includes(row.role))?.role;
       const guestAccount = current => user && !user.role && !current.employees.some(row => row.id === user.id) ? user.id : null;
+      // Staff polling endpoint. Return the authorized restaurant snapshot used by
+      // staff/index.js and refresh.js; callers must not fetch raw database state.
       if (action === 'staff' && !post) {
         const role = roleFor(state);
         requireThat(role, 'Sign in with a restaurant staff account.', 401);
@@ -210,6 +224,9 @@ export function createApi({ store, origin, defaultSlug, demoEnabled = false, sup
         });
         return json({ ok: true });
       }
+      // All staff writes enter this branch. Resolve the staff identity before
+      // running a versioned mutation; individual tasks validate role, ownership
+      // and current order/visit state so stale buttons cannot bypass a rule.
       if (post && action.startsWith('staff/')) {
         const task = action.slice(6);
         let managementInput = input;
@@ -358,6 +375,9 @@ export function createApi({ store, origin, defaultSlug, demoEnabled = false, sup
         return table;
       };
       const oldToken = cookieValue(request, guestCookie);
+      // Guest ownership uses an opaque HttpOnly cookie, not the visible table
+      // code alone. The table URL locates the restaurant/table; the token binds
+      // this browser to its guest sessions and orders within that table visit.
       const validToken = oldToken && /^[A-Za-z0-9_-]{43}$/.test(oldToken);
       const token = validToken ? oldToken : randomBytes(32).toString('base64url');
       const guestHash = hash(token);
@@ -365,6 +385,9 @@ export function createApi({ store, origin, defaultSlug, demoEnabled = false, sup
         const guestId = guestAccount(current);
         return current.sessions.filter(s => s.user ? s.user === guestId : s.guest === guestHash);
       };
+      // Customer polling endpoint. Assemble the branch menu, current visit and
+      // guest-visible orders. On first access, return the cookie needed for later
+      // writes. Public menu viewing does not grant staff or other-guest access.
       if (action === 'menu' && !post) {
         const table = findTable(state);
         const sessions = ownSessions(state).filter(session => session.table === table.code);
@@ -390,7 +413,13 @@ export function createApi({ store, origin, defaultSlug, demoEnabled = false, sup
 
       requireThat(post && ['session', 'quote', 'order', 'split', 'pay', 'renew-test-payment', 'paymongo-test/create', 'paymongo-test/check', 'assistance', 'bill-out', 'feedback'].includes(action), 'Action not found.', 404);
       requireThat(validToken, 'Open the table menu before placing an order.', 403);
+      // Delegate sandbox QR creation/checking to its own handler. Provider calls
+      // run outside generic mutation retries; the handler separately reserves,
+      // verifies and saves the owned order. It returns display data, never keys.
       if (action.startsWith('paymongo-test/')) return json(await paymongoCheckout({ slug, action: action.endsWith('/create') ? 'create' : 'check', input, ownSessions, findTable }));
+      // Reprice the draft against the current branch catalog. Checkout uses this
+      // result for review; a previous matching attempt may return its existing
+      // order so a network retry does not create a duplicate.
       if (action === 'quote') {
         const table = findTable(state);
         requireThat((input.visit ?? 0) === (table.visit || 0), 'This visit has ended. Scan your table QR to start a new visit.', 410);
@@ -426,6 +455,9 @@ export function createApi({ store, origin, defaultSlug, demoEnabled = false, sup
           current.audit.push({ action: 'guest-feedback', actor: 'guest', subject: order.id, branch: order.branch, at: order.feedback.at });
           return orderView(order);
         }
+        // These guest bill actions require an owned order. Splitting and the
+        // original local QR simulation use orders.mjs; PayMongo test payments
+        // follow the separate provider-verification route above.
         if (action === 'split' || action === 'pay' || action === 'renew-test-payment') {
           const order = current.orders.find(row => row.id === input.id && row.table === table.code && sessions.some(s => s.id === row.session));
           requireThat(order, 'Order not found.', 404);
@@ -458,6 +490,9 @@ export function createApi({ store, origin, defaultSlug, demoEnabled = false, sup
           current.sessions.push(session);
         } else if (!session.user) session.user = guestAccount(current);
         if (action === 'session') return { ok: true };
+        // Final order placement: enforce ordering availability, choose the
+        // current branch catalog, validate the checkout attempt and expected
+        // total, then return a public order snapshot to the customer controller.
         if (action === 'order') {
           const prior = typeof input.key === 'string' && current.orders.find(row => row.session === session.id && row.key === input.key);
           if (prior) return orderView(prior);
@@ -484,6 +519,9 @@ export function createApi({ store, origin, defaultSlug, demoEnabled = false, sup
         return { ok: true };
       }));
     } catch (error) {
+      // Expected validation/permission errors keep their safe message and HTTP status.
+      // Unexpected exceptions are logged here and become a generic HTTP 500 response.
+      // Browser api() rejects that response; staff/customer handlers display feedback.
       if (error instanceof InputError) return json({ error: error.message }, error.status);
       console.error(error);
       return json({ error: 'KusinaFlow could not complete the request. Try again shortly.' }, 500);

@@ -25,8 +25,15 @@ import { buildSalesReport, drawSalesTrend, salesDashboard, sampleSales } from '.
 
 import { sections, views, roleNames, assistanceLabel, orderSteps, field, area, check, select, empty, edit, command, table, asDataURL } from './shared.js';
 
+// Entry called by app.js for a staff URL. Fetch the authorized staff snapshot, create
+// feature helpers, build the shell, then start rendering and live updates. A failed
+// initial API request rejects to app.js; later request errors use refresh.js.
 export async function staffPage(slug, view) {
   // Features read current page state on each call, including polling updates.
+  // Dependency bridge shared with feature modules. Getters read controller variables
+  // at use time because polling replaces data. Setters publish edits to controller
+  // state; assigning a destructured local variable alone would not update the page.
+  // Factories may be created before the DOM, but must defer reads until their methods run.
   const getFeatureContext = () => ({
     get api() { return api; },
     get badge() { return badge; },
@@ -99,6 +106,9 @@ export async function staffPage(slug, view) {
     get ticket() { return ticket; },
     get toolbar() { return toolbar; }
   });
+  // Create each feature once. These return render/action functions, not separate
+  // copies of restaurant data. Reuse them on every route change and refresh so event
+  // listeners and feature state are not duplicated.
   const { orderActions, ticket } = createOrdersTicket(getFeatureContext);
   const { kitchen } = createKitchenIndex(getFeatureContext);
   const { assistanceActions } = createServiceRequests(getFeatureContext);
@@ -114,6 +124,8 @@ export async function staffPage(slug, view) {
   const { promotions } = createPromotionsPage(getFeatureContext);
   const { payments } = createPaymentsPage(getFeatureContext);
   const { settings } = createSettingsPage(getFeatureContext);
+  // The server filters this snapshot by staff permissions. Use it for the visible
+  // navigation and actions; hiding a button is only a UX measure, not authorization.
   let data = await api('staff');
   const allowed = sections[data.role];
   const isAdmin = data.role === 'admin';
@@ -180,11 +192,15 @@ export async function staffPage(slug, view) {
   let lastSyncedAt = Date.now();
   let audio;
   let soundEnabled = false;
+  // Update the last-successful-sync label and Kitchen sound control. This describes
+  // our latest server read, not proof that other devices have already refreshed.
   function updateSync() {
     lastSync.hidden = denied || !['Service', 'Kitchen'].includes(active);
     lastSync.textContent = 'Last synced · ' + syncTime.format(lastSyncedAt);
     soundButton.hidden = denied || active !== 'Kitchen';
   }
+  // Give Kitchen a short alert for newly received released orders. Browsers require
+  // a user gesture to activate audio, so play only after the sound toggle enabled it.
   function playNewOrderSound() {
     if (!soundEnabled || audio?.state !== 'running') return;
     const oscillator = audio.createOscillator();
@@ -212,6 +228,8 @@ export async function staffPage(slug, view) {
     if (soundEnabled) playNewOrderSound();
   }
   const updateClock = () => { if (!clock.hidden) clock.textContent = time(Date.now()); };
+  // Recalculate sidebar task counts from the current snapshot. Counts are display
+  // metadata; task eligibility and ownership are still checked by the API.
   function updateStaffContext() {
     document.querySelector('#staff-context-name').textContent = data.name;
     const kitchenCount = data.orders.filter(order => order.kitchenReleased && order.status === 'received').length;
@@ -223,6 +241,8 @@ export async function staffPage(slug, view) {
       marker.textContent = String(count);
     }
   }
+  // Keep page title, summary, live controls and active sidebar link in sync with
+  // the selected screen. Clear the Insights-only branch control when leaving it.
   function updateHeading() {
     const title = denied ? 'Staff access' : titleOf(active);
     document.title = title + ' | KusinaFlow';
@@ -245,6 +265,8 @@ export async function staffPage(slug, view) {
       else link.removeAttribute('aria-current');
     }
   }
+  // Recognize only same-origin staff routes we can render without a full reload.
+  // Return null for unrelated links so normal browser navigation can handle them.
   function staffDestination(url) {
     if (url.origin !== location.origin || url.hash) return null;
     const path = url.pathname.replace(/\/$/, '');
@@ -255,6 +277,9 @@ export async function staffPage(slug, view) {
     const section = path.slice(basePath.length + 1);
     return /^[a-z-]+$/.test(section) ? { view: section } : null;
   }
+  // Move to a staff screen: optionally update browser history, resolve role access,
+  // close the previous dialog, disconnect the sales chart, and render the new view.
+  // Restore heading focus so keyboard users know the screen changed.
   function navigateStaff(url, target, push) {
     if (push && url.href !== location.href) history.pushState(null, '', url);
     denied = Boolean(target.view && !resolveView(target.view));
@@ -296,6 +321,9 @@ export async function staffPage(slug, view) {
   const balanceDue = order => order.splits.length ? order.splits.filter(share => !share.paid).reduce((sum, share) => sum + share.amount, 0) : order.total;
   const openOrders = orders => orders.filter(order => !['completed', 'rejected', 'cancelled'].includes(order.status));
 
+  // Render Insights from live data or the explicitly selected sample dataset.
+  // Disconnect the old ResizeObserver before replacing its canvas to avoid drawing
+  // into detached elements. Optionally restore the filter that triggered the render.
   function renderSales(restoreId) {
     salesObserver?.disconnect();
     const source = salesSelection.sample ? salesSample : data;
@@ -316,6 +344,9 @@ export async function staffPage(slug, view) {
     if (restoreId) root.querySelector('#' + restoreId)?.focus();
   }
 
+  // Choose the current feature renderer. Service keeps its order lookup state;
+  // Orders preserves mounted filters; Insights owns its chart lifecycle. This router
+  // changes markup only: writes must go through events.js and refresh.js.
   function render() {
     content.classList.toggle('service-content', active === 'Service' && !denied);
     if (denied) {
@@ -361,6 +392,8 @@ export async function staffPage(slug, view) {
   bindStaffEvents(getFeatureContext);
   updateHeading();
   render();
+  // Start the shared polling/wake-up scheduler. It forwards refresh errors here:
+  // a 401 returns staff to login; other errors mark the current screen as stale.
   keepViewSynced(refresh, (message, error) => {
     if (error?.status === 401) {
       location.assign('/login?restaurant=' + slug + '&next=' + encodeURIComponent(location.pathname));

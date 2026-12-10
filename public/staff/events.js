@@ -2,6 +2,9 @@
 // This module routes clicks and submits; page modules own markup and the server owns permissions.
 export function bindStaffEvents(getContext) {
   const { content, dialog, root } = getContext();
+  // Handle screen filters without saving restaurant data. Station changes select
+  // Kitchen tickets; menu changes persist the selection in the URL; sales filters
+  // rebuild Insights. Read dependencies inside the callback to avoid stale data.
   content.addEventListener('change', event => {
     const { content, salesSelection, renderSales, render } = getContext();
     let { kitchenStation, selectedMenu } = getContext();
@@ -25,6 +28,8 @@ export function bindStaffEvents(getContext) {
     salesSelection[key] = event.target.value;
     renderSales(event.target.id);
   });
+  // The sales search is a local filter, not an API form. Stop the browser reload
+  // and pass the search text to the report renderer. Other submits are ignored here.
   content.addEventListener('submit', event => {
     const { root, salesSelection, renderSales } = getContext();
     if (event.target.id !== 'sales-search-form') return;
@@ -32,6 +37,9 @@ export function bindStaffEvents(getContext) {
     salesSelection.search = event.target.querySelector('#sales-search').value;
     renderSales('sales-search');
   });
+  // One delegated click listener serves buttons created by every feature renderer.
+  // Read data-* attributes emitted by the markup: data-edit opens forms,
+  // data-service-table opens table details, and data-task requests a server action.
   root.addEventListener('click', async event => {
     const { content, dialog, heading, salesSelection, renderSales, api, slug, editForm, showServiceTable, sampleSales, data, currency, esc, badge, time, showModal, guestUrl, qrURL, area, send, notify, toggleKitchenSound } = getContext();
     let { salesSample } = getContext();
@@ -44,6 +52,8 @@ export function bindStaffEvents(getContext) {
       if (d.logout !== undefined) { await api('logout', {}, 'POST'); location.assign('/login?restaurant=' + slug); }
       if (d.edit) editForm(d.edit, d.id);
       if (d.serviceTable) showServiceTable(d.serviceTable);
+      // Sample reporting is separate from real orders. Switching it resets filters
+      // so a filter from one dataset does not silently hide results in the other.
       if (d.salesMode !== undefined) {
         const sample = !salesSelection.sample;
         const now = Date.now();
@@ -56,6 +66,8 @@ export function bindStaffEvents(getContext) {
         renderSales();
         content.querySelector('[data-sales-days="' + salesSelection.days + '"]').focus();
       }
+      // Show a read-only transaction breakdown from the active report dataset.
+      // No payment is recorded here; amounts and timestamps come from stored orders.
       if (d.saleOrder) {
         const source = salesSelection.sample ? salesSample : data;
         const order = source.orders.find(row => row.id === d.saleOrder);
@@ -72,6 +84,8 @@ export function bindStaffEvents(getContext) {
             : payment.paidAt ? '<p>Collected: ' + time(payment.paidAt) + '</p>' : '')
           + (payment.refundedAt ? '<p>Refunded: ' + currency(order.total) + ' · ' + time(payment.refundedAt) + '</p><p>' + esc(payment.refundReason) + '</p>' : ''));
       }
+      // Build the table-entry QR from the guest menu URL. This identifies a table;
+      // it is separate from the amount-specific PayMongo payment QR.
       if (d.qr) {
         const row = data.tables.find(t => t.code === d.qr);
         const link = guestUrl(d.qr);
@@ -83,9 +97,15 @@ export function bindStaffEvents(getContext) {
       if (d.reset !== undefined) {
         showModal('Reset demo restaurant?', '<p>Orders, sessions, and menu changes for the demo restaurant will be cleared.</p><form data-form="reset"><button class="button">Reset demo data</button><p role="status" class="feedback"></p></form>');
       }
+      // Potentially consequential actions open a confirmation form first. Other
+      // actions are sent directly through refresh.send(), which writes to /api/staff/<task>
+      // and fetches the updated snapshot. The server may reject stale or forbidden actions.
       if (d.task) {
         if (d.status === 'rejected' || d.archive || d.task === 'payment' || d.task === 'refund') {
           const cashOrder = d.task === 'payment' ? data.orders.find(row => row.id === d.id) : null;
+          // For a split bill, collect only the selected share; otherwise use the order
+          // total. Cash tendered is for the change preview and is not a claim that payment
+          // has happened. Staff must confirm cash received before submitting.
           const cashShare = cashOrder?.splits.find(row => row.id === d.share);
           const due = cashShare?.amount ?? cashOrder?.total;
           const cashPanel = cashOrder ? '<div class="cash-summary"><p>Table ' + esc(cashOrder.tableName) + ' · Order #' + cashOrder.number + '</p>'
@@ -109,6 +129,8 @@ export function bindStaffEvents(getContext) {
           }
         } else {
           const serviceTable = dialog.dataset.serviceTable;
+          // Prevent repeat clicks while the write is in progress. Keep table details
+          // open after success, and re-enable the button even if the API rejects the action.
           button.disabled = true;
           try {
             const refreshed = await send(d.task, { id: d.id, status: d.status, toggle: !!d.toggle, readyAt: d.readyAt, servingVersion: d.servingVersion, line: d.line, prepAt: d.prepAt });
@@ -118,6 +140,9 @@ export function bindStaffEvents(getContext) {
           finally { button.disabled = false; }
         }
       }
+      // Export recorded analytics as CSV. Refund amounts are negative and business
+      // versus simulated payments follow the selected scope. Revoke the temporary URL
+      // after starting the download so it does not remain allocated in the browser.
       if (d.export !== undefined) {
         const csv = rows => rows.map(row => row.map(value => '"' + String(value).replaceAll('"', '""') + '"').join(',')).join('\r\n');
         const rows = [['Order', 'Philippine date', 'Timestamp (UTC)', 'Type', 'Method', 'Amount (PHP)'], ...data.analytics.activity.filter(row => (row.method === 'simulated') === (salesSelection.paymentScope === 'test')).map(row =>
@@ -125,8 +150,13 @@ export function bindStaffEvents(getContext) {
         const url = URL.createObjectURL(new Blob([csv(rows)], { type: 'text/csv' }));
         const a = document.createElement('a'); a.href = url; a.download = salesSelection.paymentScope === 'test' ? 'kusinaflow-test-payments.csv' : 'kusinaflow-sales.csv'; a.click(); setTimeout(() => URL.revokeObjectURL(url), 1000);
       }
+    // api() or a feature helper can throw/reject. Click actions show that message
+    // in the global toast; they do not silently mark the requested action successful.
     } catch (error) { notify(error.message, true); }
   });
+  // All staff confirmation/edit forms arrive here. Read their data-form task and
+  // data-id, normalize browser FormData, then send it to the matching staff API route.
+  // Stop normal navigation so validation errors can remain next to the edited fields.
   dialog.addEventListener('submit', async event => {
     const { dialog, heading, data, send, asDataURL, basePath, navigateStaff } = getContext();
     let { selectedMenu } = getContext();
@@ -136,6 +166,8 @@ export function bindStaffEvents(getContext) {
     const task = form.dataset.form;
     const id = form.dataset.id;
     const input = { ...Object.fromEntries(values), ...(id ? { id } : {}) };
+    // Do not send cash tendered as a payment amount: the server derives the balance
+    // from its order record. Convert the special queue option into an empty assignment.
     if (task === 'payment') delete input.tendered;
     if (task === 'reassign-serving' && input.employee === 'queue') input.employee = '';
     const feedback = form.querySelector('.feedback');
@@ -143,6 +175,9 @@ export function bindStaffEvents(getContext) {
     button.disabled = true;
     feedback.textContent = 'Saving…';
     try {
+      // Menu forms display pesos and text add-ons; storage expects integer centavos
+      // and structured option objects. Read file data before sending, and explicitly
+      // include unchecked checkbox values because FormData otherwise omits them.
       if (task === 'menu-item' && !input.archive) {
         input.image = await asDataURL(values.get('photo')) || input.image;
         delete input.photo;
@@ -158,6 +193,8 @@ export function bindStaffEvents(getContext) {
       if (task === 'branch') input.orderingPaused = values.has('orderingPaused');
       if (task === 'category' && !id) input.menuId = selectedMenu;
       if (task === 'promotion') input.active = values.has('active');
+      // Convert percentage inputs to basis points (for example 12% becomes 1200).
+      // The server uses those integers for new quotes; old orders retain their totals.
       if (task === 'settings') {
         input.taxBps = Math.round(Number(input.taxBps) * 100);
         input.serviceBps = Math.round(Number(input.serviceBps) * 100);
@@ -167,6 +204,9 @@ export function bindStaffEvents(getContext) {
       }
       if (task === 'table-ready') input.visit = Number(input.visit);
       // Convert form units once before the API; submitted orders keep their recorded totals.
+      // send() throws if the write fails, but returns false if the write succeeded
+      // and the follow-up read failed. Close on either successful-write result to avoid
+      // encouraging duplicate submissions; the connection notice explains stale data.
       const refreshed = await send(task, input);
       dialog.close();
       if (!refreshed) heading.focus({ preventScroll: true });
@@ -177,6 +217,8 @@ export function bindStaffEvents(getContext) {
         url.searchParams.set('menu', selectedMenu);
         navigateStaff(url, { view: 'menu' }, true);
       }
+    // A failed form write stays open with its error beside the Save button. The
+    // finally block restores that button so staff can correct the input and retry.
     } catch (error) { feedback.textContent = error.message; }
     finally { button.disabled = false; }
   });

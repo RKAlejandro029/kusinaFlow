@@ -1,6 +1,9 @@
 // Assistance request buttons and ownership rules shown to the current staff member.
 
 export function createServiceRequests(getContext) {
+  // Return claim/resolve controls for an assistance request using its assignment
+  // relative to the signed-in user. These buttons route through events.js to staff
+  // API tasks; another employee’s ownership is enforced again on the server.
   function assistanceActions(entry) {
     const { data, command } = getContext();
 

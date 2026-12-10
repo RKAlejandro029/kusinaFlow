@@ -2,6 +2,9 @@
 import { esc } from '../../shared/formatting.js';
 
 export function createTeamPage(getContext) {
+  // List staff identity, role and available account controls from the authorized
+  // snapshot. Buttons open employee/password forms; server account handlers apply
+  // permissions and credentials. Never include a stored password in list markup.
   function team() {
     const { toolbar, edit, table, data } = getContext();
     return toolbar('Staff accounts', edit('employee', '', 'Assign staff role'))

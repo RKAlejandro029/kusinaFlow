@@ -2,6 +2,10 @@
 import { ui } from '../../i18n.js';
 
 export function createKitchenIndex(getContext) {
+  // Group only kitchen-released orders into New, In progress and Recently ready.
+  // An optional station filter narrows tickets to relevant item preparation stations.
+  // Use the common ticket renderer so status/issue controls retain the same API
+  // routing and authorization contract as other screens.
   function kitchen() {
     const { data, stationFor, kitchenStation, toolbar, select, ticket } = getContext();
 

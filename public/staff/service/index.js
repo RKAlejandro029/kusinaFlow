@@ -2,6 +2,10 @@
 import { esc, time } from '../../shared/formatting.js';
 
 export function createServiceIndex(getContext) {
+  // Build the floor and actionable task queue from current open orders. Group
+  // ready food, guest help, bills, approvals, cash collection and kitchen issues
+  // so crew do not need separate navigation. Carry unfinished older orders forward
+  // explicitly; do not hide a real pending task just because midnight passed.
   function service() {
     const { openOrders, data, serviceDay, ticket, assistanceLabel, serviceDate, assistanceActions, serviceTableMap, serviceOrderLookupOpen, orderLookup } = getContext();
 

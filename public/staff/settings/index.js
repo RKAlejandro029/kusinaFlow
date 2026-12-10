@@ -2,6 +2,9 @@
 import { esc, currency } from '../../shared/formatting.js';
 
 export function createSettingsPage(getContext) {
+  // Display current restaurant settings in readable units. The edit button opens
+  // forms.js, whose submit path converts percentages to basis points before sending.
+  // Reset controls open confirmation; loading this view never resets data.
   function settings() {
     const { toolbar, edit, data, slug, table } = getContext();
     return toolbar('General system settings', edit('settings', '', 'Edit settings'))

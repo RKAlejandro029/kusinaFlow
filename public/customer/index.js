@@ -30,6 +30,9 @@ const totals = data => '<dl class="totals"><div><dt><span data-copy="Subtotal">S
   + (data.service ? '<div><dt>Service charge</dt><dd>' + currency(data.service) + '</dd></div>' : '')
   + '<div class="total"><dt><span data-copy="Total">Total</span></dt><dd>' + currency(data.total) + '</dd></div></dl>';
 
+// app.js calls this for a table URL. Establish the guest visit, restore its
+// cart, compose the feature functions and route delegated controls. The server
+// binds orders/requests to the visit; local storage is convenience, not authority.
 export async function guestPage(slug, code) {
   // Features read current page state on each call, including polling updates.
   const getFeatureContext = () => ({
@@ -129,6 +132,9 @@ export async function guestPage(slug, code) {
   const cartTotal = () => cart.reduce((sum, line) => { const item = itemById(line.id); return sum + (item ? amount(item, line) : 0); }, 0);
   function syncCart() { remember(cartKey, cart); }
 
+  // Switch Menu versus Your orders and render the corresponding feature.
+  // Keep navigation state in the controller so background updates refresh the
+  // current view rather than creating a second page controller.
   function selectView(view) {
     active = view;
     document.querySelectorAll('[data-view]').forEach(tab => tab.setAttribute('aria-current', tab.dataset.view === view ? 'page' : 'false'));
@@ -162,6 +168,9 @@ export async function guestPage(slug, code) {
 
   let refreshing = false;
   let orderRevision = 0;
+  // Scheduled by sync.js. Check any pending provider payment periodically, then
+  // fetch the latest menu/orders. Preserve cart/edit focus where possible, and
+  // stop old-visit actions when the server reports that the table visit ended.
   async function refresh() {
     if (refreshing) return;
     refreshing = true;
@@ -208,6 +217,9 @@ export async function guestPage(slug, code) {
         JSON.stringify(previousAssistance) !== JSON.stringify(next.assistanceRequests)) showAssistance();
     } finally { refreshing = false; }
   }
+  // Publish a returned order into the local list. Interactive operations move
+  // to Your orders; quiet payment checks update the visible order list only, so
+  // a background status check cannot pull a customer away from browsing the menu.
   function upsertOrder(order, { quiet = false } = {}) {
     orderRevision++;
     data.orders = [order, ...data.orders.filter(row => row.id !== order.id)].sort((a, b) => b.number - a.number);

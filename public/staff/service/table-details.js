@@ -2,6 +2,10 @@
 import { esc, time } from '../../shared/formatting.js';
 
 export function createServiceTableDetails(getContext) {
+  // Open the selected table’s current requests and active orders. Keep its code
+  // on dialog.dataset.serviceTable so refresh.js can update this operational
+  // dialog without replacing unrelated edit forms. Clearing a table still requires
+  // the dedicated confirmation and the server’s visit/order/payment checks.
   function showServiceTable(code) {
     const { data, openOrders, showModal, branch, assistanceLabel, command, assistanceActions, empty, ticket, dialog } = getContext();
 
