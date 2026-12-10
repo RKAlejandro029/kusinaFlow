@@ -9,6 +9,7 @@ const filipino = {
   "Guest views": "Mga pahina ng bisita",
   "Search the menu": "Maghanap sa menu",
   "All dishes": "Lahat ng pagkain",
+  "Suggested dishes": "Mga mungkahing pagkain",
   "Available": "May stock",
   "Sold out": "Ubos na",
   "+ Add": "+ Idagdag",
