@@ -155,8 +155,8 @@ export function bindStaffEvents(getContext) {
       // after starting the download so it does not remain allocated in the browser.
       if (d.export !== undefined) {
         const csv = rows => rows.map(row => row.map(value => '"' + String(value).replaceAll('"', '""') + '"').join(',')).join('\r\n');
-        const rows = [['Order', 'Philippine date', 'Timestamp (UTC)', 'Type', 'Method', 'Amount (PHP)'], ...data.analytics.activity.filter(row => (row.method === 'simulated') === (salesSelection.paymentScope === 'test')).map(row =>
-          [row.number, row.date, row.timestamp, row.type, row.method === 'simulated' ? 'QR Ph test' : row.method, ((row.type === 'refund' ? -row.amount : row.amount) / 100).toFixed(2)])];
+        const rows = [['Order', 'Philippine date', 'Timestamp (UTC)', 'Type', 'Method', 'Amount (PHP)'], ...data.analytics.activity.filter(row => (['simulated', 'paymongo_test'].includes(row.method)) === (salesSelection.paymentScope === 'test')).map(row =>
+          [row.number, row.date, row.timestamp, row.type, ['simulated', 'paymongo_test'].includes(row.method) ? 'QR Ph test' : row.method, ((row.type === 'refund' ? -row.amount : row.amount) / 100).toFixed(2)])];
         const url = URL.createObjectURL(new Blob([csv(rows)], { type: 'text/csv' }));
         const a = document.createElement('a'); a.href = url; a.download = salesSelection.paymentScope === 'test' ? 'kusinaflow-test-payments.csv' : 'kusinaflow-sales.csv'; a.click(); setTimeout(() => URL.revokeObjectURL(url), 1000);
       }

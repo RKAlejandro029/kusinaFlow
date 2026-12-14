@@ -83,6 +83,7 @@ function limit(state, key, limit, duration = 60000) {
 
 export function createApi({ store, origin, defaultSlug, demoEnabled = false, supabaseUrl, anonKey, adminKey, demoSecret, fetcher = fetch, paymongoClient }) {
   const auth = createAuth({ supabaseUrl, anonKey, adminKey, demoSecret, fetcher });
+  const paymongoEnabled = slug => Boolean(paymongoClient && (!defaultSlug || slug === defaultSlug));
 
   async function load(slug) {
     const data = await store.get(slug);
@@ -400,7 +401,7 @@ export function createApi({ store, origin, defaultSlug, demoEnabled = false, sup
         const menu = catalog.menu.filter(item => !item.archived);
         const assistanceRequests = session ? [...new Map(state.assistance.filter(row => row.session === session.id && row.kind !== 'bill')
           .map(row => [row.kind || 'waiter', { kind: row.kind || 'waiter', resolved: row.resolved }])).values()] : [];
-        return json({ name: state.name, description: state.description, demo: state.demo, paymongoTestEnabled: Boolean(state.demo && paymongoClient),
+        return json({ name: state.name, description: state.description, demo: state.demo, paymongoTestEnabled: paymongoEnabled(slug),
           branch: branch?.name, table: table.name, visit: table.visit || 0, orderingMessage: orderingMessage(branch),
           payAfterEnabled: state.payAfterEnabled ?? state.demo, assistanceEnabled: state.assistanceEnabled !== false,
           categories: catalog.categories, menu, orders: orders.map(orderView).reverse(), session: session?.id,
@@ -416,7 +417,10 @@ export function createApi({ store, origin, defaultSlug, demoEnabled = false, sup
       // Delegate sandbox QR creation/checking to its own handler. Provider calls
       // run outside generic mutation retries; the handler separately reserves,
       // verifies and saves the owned order. It returns display data, never keys.
-      if (action.startsWith('paymongo-test/')) return json(await paymongoCheckout({ slug, action: action.endsWith('/create') ? 'create' : 'check', input, ownSessions, findTable }));
+      if (action.startsWith('paymongo-test/')) {
+        requireThat(paymongoEnabled(slug), 'PayMongo sandbox checkout is unavailable.', 403);
+        return json(await paymongoCheckout({ slug, action: action.endsWith('/create') ? 'create' : 'check', input, ownSessions, findTable }));
+      }
       // Reprice the draft against the current branch catalog. Checkout uses this
       // result for review; a previous matching attempt may return its existing
       // order so a network retry does not create a duplicate.
@@ -497,12 +501,12 @@ export function createApi({ store, origin, defaultSlug, demoEnabled = false, sup
           const prior = typeof input.key === 'string' && current.orders.find(row => row.session === session.id && row.key === input.key);
           if (prior) return orderView(prior);
           limit(current, 'guest:' + session.id, 20);
-          requireThat(input.method === 'cash' || current.demo, 'Pay a staff member in person.');
-          requireThat(input.method !== 'paymongo_test' || (current.demo && paymongoClient), 'PayMongo sandbox checkout is unavailable.', 403);
+          requireThat(input.method === 'cash' || current.demo || (input.method === 'paymongo_test' && paymongoEnabled(slug)), 'Pay a staff member in person.');
+          requireThat(input.method !== 'paymongo_test' || paymongoEnabled(slug), 'PayMongo sandbox checkout is unavailable.', 403);
           requireThat(input.timing !== 'after' || (current.payAfterEnabled ?? current.demo), 'This restaurant requires payment before preparation.', 422);
           const branch = current.branches.find(row => row.id === table.branch);
           const order = placeOrder(current, { table, session, method: input.method, timing: input.timing, key: input.key, lines: input.lines,
-            expectedTotal: input.expectedTotal, catalog: branchCatalog(current, branch), pausedMessage: orderingMessage(branch) });
+            expectedTotal: input.expectedTotal, catalog: branchCatalog(current, branch), pausedMessage: orderingMessage(branch), paymongoTestEnabled: paymongoEnabled(slug) });
           current.audit.push({ action: 'order-placed', actor: 'guest', subject: order.id, branch: order.branch, at: order.createdAt });
           return orderView(order);
         }

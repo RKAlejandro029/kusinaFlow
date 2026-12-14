@@ -15,7 +15,7 @@ A restaurant ordering website for Vercel and Supabase. The public home displays 
 
 ## Deploy
 
-Follow [DEPLOYMENT.md](DEPLOYMENT.md) to apply the Supabase migration, provision a restaurant and administrator, and configure Vercel. Create menus, tables, and staff accounts in the admin portal after deployment. The hosted app uses your own restaurant data and only accepts in-person cash orders.
+Follow [DEPLOYMENT.md](DEPLOYMENT.md) to apply the Supabase migration, provision a restaurant and administrator, and configure Vercel. Create menus, tables, and staff accounts in the admin portal after deployment. The hosted app accepts in-person cash orders and optionally enables PayMongo sandbox checkout through server environment variables.
 
 ## Verify
 

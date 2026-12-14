@@ -67,7 +67,7 @@ export const releasedToKitchen = order => order.payment.status === 'paid'
 // existing matching attempt, then validate the current quote against expectedTotal.
 // A changed total throws 409 for customer review. The new order starts pending;
 // recording it does not itself release an unpaid pay-now order to Kitchen.
-export function placeOrder(state, { table, session, method, timing, key, lines, expectedTotal, catalog = state, pausedMessage = '' }) {
+export function placeOrder(state, { table, session, method, timing, key, lines, expectedTotal, catalog = state, pausedMessage = '', paymongoTestEnabled = false }) {
   requireThat(typeof key === 'string' && /^[a-z0-9-]{16,64}$/i.test(key), 'Refresh checkout and try again.');
   // A customer may press Place order again after a slow connection. If this
   // is the same checkout attempt, return its already-saved order rather than
@@ -75,7 +75,7 @@ export function placeOrder(state, { table, session, method, timing, key, lines, 
   const prior = state.orders.find(order => order.session === session.id && order.key === key);
   if (prior) return prior;
   requireThat(!pausedMessage, pausedMessage, 409);
-  requireThat(method === 'cash' || method === 'simulated' || (state.demo && method === 'paymongo_test'), 'Choose a payment method.');
+  requireThat(method === 'cash' || method === 'simulated' || (paymongoTestEnabled && method === 'paymongo_test'), 'Choose a payment method.');
   requireThat(timing === undefined || timing === 'now' || (timing === 'after' && method === 'cash'), 'Choose when to pay.');
   const quote = makeQuote(catalog, lines);
   requireThat(Number.isInteger(expectedTotal) && expectedTotal === quote.total, 'Your total changed. Review the order again.', 409);
@@ -220,6 +220,8 @@ export function analytics(orders, now = Date.now()) {
       const date = day(Date.parse(timestamp));
       if (!date || date < first(30) || date > today || !amount) return;
       activity.push({ timestamp, date, amount, type, number: order.number, method: order.payment.method, branch: order.branch });
+      // Provider sandbox payments stay visible in test history, never real revenue.
+      if (order.payment.method === 'paymongo_test') return;
       const signed = type === 'refund' ? -amount : amount;
       dailySales[date] = (dailySales[date] || 0) + signed;
       branches[order.branch] = (branches[order.branch] || 0) + signed;
@@ -231,11 +233,11 @@ export function analytics(orders, now = Date.now()) {
     } else add(order.payment.paidAt, order.total, 'payment');
     if (order.payment.status === 'refunded') add(order.payment.refundedAt, order.total, 'refund');
     const paidOn = day(Date.parse(order.payment.paidAt));
-    if (order.payment.status === 'paid' && paidOn >= first(30) && paidOn <= today) {
+    if (order.payment.method !== 'paymongo_test' && order.payment.status === 'paid' && paidOn >= first(30) && paidOn <= today) {
       for (const item of order.items) items[item.name] = (items[item.name] || 0) + item.quantity;
     }
   }
-  const sum = (days, type) => activity.filter(row => row.date >= first(days) && row.type === type)
+  const sum = (days, type) => activity.filter(row => row.method !== 'paymongo_test' && row.date >= first(days) && row.type === type)
     .reduce((total, row) => total + row.amount, 0);
   const net = days => sum(days, 'payment') - sum(days, 'refund');
   return {
@@ -244,7 +246,7 @@ export function analytics(orders, now = Date.now()) {
     collected: sum(30, 'payment'), refunded: sum(30, 'refund'),
     paidOrders: orders.filter(order => {
       const paidOn = day(Date.parse(order.payment.paidAt));
-      return !!paidOn && paidOn >= first(30) && paidOn <= today;
+      return order.payment.method !== 'paymongo_test' && !!paidOn && paidOn >= first(30) && paidOn <= today;
     }).length,
     items, branches,
     dailySales,

@@ -81,7 +81,7 @@ export function createOrdersTicket(getContext) {
           + itemAction + '</li>';
       }).join('') + '</ul>'
       + (active === 'Kitchen' ? '' : '<p>' + (order.payAfter ? 'Pay after' : 'Payment') + ' · ' + currency(order.total) + ' ' + badge(order.payment.status) + '</p>')
-      + (order.payment.method === 'simulated' ? '<p class="muted">QR Ph test order</p>' : '')
+      + (['simulated', 'paymongo_test'].includes(order.payment.method) ? '<p class="muted">QR Ph test order</p>' : '')
       + (order.payAfter && order.status === 'served' && order.payment.status === 'pending' ? '<p class="muted">Record full payment to complete this order.</p>' : '')
       + (servingWait !== null && active !== 'Kitchen' ? '<p class="muted">Ready for ' + (servingWait >= 1440 ? Math.floor(servingWait / 1440) + 'd' : servingWait >= 60 ? Math.floor(servingWait / 60) + 'h ' + servingWait % 60 + 'm' : servingWait + ' min') + ' · '
         + esc(order.servingAssignment === 'mine' ? 'Assigned to you' : order.servingAssignee || (order.servingAssignment === 'claimed' ? 'Claimed by another waiter' : 'Unassigned')) + '</p>' : '')

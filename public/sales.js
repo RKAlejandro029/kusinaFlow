@@ -45,7 +45,7 @@ export function buildSalesReport(orders, { days = 7, branch = '', now = Date.now
   for (const order of orders) {
     if (branch && branch !== order.branch) continue;
     const payment = order.payment;
-    if ((payment.method === 'simulated') !== (paymentScope === 'test')) continue;
+    if (['simulated', 'paymongo_test'].includes(payment.method) !== (paymentScope === 'test')) continue;
     const entries = order.splits.length
       ? order.splits.filter(share => share.paid).map(share => [share.paidAt || payment.paidAt, share.amount, 'Collection'])
       : [[payment.paidAt, order.total, 'Collection']];

@@ -1,5 +1,6 @@
 import { createApi } from './api.mjs';
 import { postgresStore } from './store.mjs';
+import { createPayMongoTestClient } from './paymongo-test.mjs';
 
 let handler;
 
@@ -12,6 +13,12 @@ export async function hostedApi(request) {
       status: 503, headers: { 'Cache-Control': 'no-store' }
     });
   }
-  handler ??= createApi({ store: postgresStore({ url, key }), defaultSlug, supabaseUrl: url, anonKey, adminKey: key, origin });
+  // Explicit opt-in keeps test checkout off unless this server is configured for it.
+  // The adapter accepts test keys only. Supabase stores the resulting order/QR state.
+  if (!handler) {
+    const paymongoClient = process.env.PAYMONGO_TEST_ENABLED === 'true'
+      ? createPayMongoTestClient({ secretKey: process.env.PAYMONGO_TEST_SECRET_KEY, publicKey: process.env.PAYMONGO_TEST_PUBLIC_KEY }) : undefined;
+    handler = createApi({ store: postgresStore({ url, key }), defaultSlug, supabaseUrl: url, anonKey, adminKey: key, origin, paymongoClient });
+  }
   return handler(request);
 }

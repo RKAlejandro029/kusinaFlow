@@ -6,6 +6,51 @@ import { analytics } from '../server/orders.mjs';
 import { demoRestaurant } from '../server/seed.mjs';
 import { sqliteStore } from '../server/sqlite.mjs';
 
+test('hosted PayMongo checkout persists verified payment, releases Kitchen and excludes test revenue', async t => {
+  const store = sqliteStore(':memory:');
+  t.after(() => store.close());
+  const state = { ...demoRestaurant(), demo: false, slug: 'restaurant', orders: [], employees: [{ id: 'kitchen-a', role: 'kitchen' }] };
+  store.save(state.slug, -1, state);
+  const origin = 'https://restaurant.example';
+  const config = { store, origin, defaultSlug: state.slug, supabaseUrl: 'https://database.example', anonKey: 'test',
+    fetcher: async () => Response.json({ id: 'kitchen-a' }) };
+  let paid = false, cookie = '';
+  const client = {
+    createQr: async () => ({ intentId: 'pi_hosted', imageUrl: 'data:image/png;base64,AA==', testUrl: 'https://secure-authentication.paymongo.com/sources?id=test', expiresAt: new Date(Date.now() + 900000).toISOString() }),
+    retrieveIntent: async id => ({ intentId: id, amount: 5500, currency: 'PHP', livemode: false, paid, status: paid ? 'succeeded' : 'awaiting_next_action' })
+  };
+  let api = createApi(config);
+  async function request(action, input = {}, post = false, staff = false, expected = 200) {
+    const body = { table: 'demo-table-12', ...input };
+    const response = await api(new Request(origin + '/api/' + action + (post ? '' : '?' + new URLSearchParams(body)), {
+      method: post ? 'POST' : 'GET', headers: { Cookie: staff ? 'scanserve_auth=kitchen-a' : cookie, ...(post ? { Origin: origin, 'Content-Type': 'application/json' } : {}) },
+      ...(post ? { body: JSON.stringify(body) } : {})
+    }));
+    const result = await response.json();
+    assert.equal(response.status, expected, JSON.stringify(result));
+    if (response.headers.get('Set-Cookie')) cookie = response.headers.get('Set-Cookie').split(';')[0];
+    return result;
+  }
+  assert.equal((await request('menu')).paymongoTestEnabled, false);
+  const input = { method: 'paymongo_test', lines: [{ id: 'rice', quantity: 1 }], key: randomUUID(), expectedTotal: 5500 };
+  await request('order', input, true, false, 400);
+  api = createApi({ ...config, paymongoClient: client });
+  assert.equal((await request('menu')).paymongoTestEnabled, true);
+  const order = await request('order', input, true);
+  assert.equal(order.kitchenReleased, false);
+  await request('paymongo-test/create', { id: order.id }, true);
+  assert.equal((await request('staff', {}, false, true)).orders.length, 0);
+  paid = true;
+  const confirmed = await request('paymongo-test/check', { id: order.id }, true);
+  assert.equal(confirmed.order.payment.status, 'paid');
+  assert.equal(confirmed.order.kitchenReleased, true);
+  assert.equal((await request('staff', {}, false, true)).orders[0].id, order.id);
+  const report = analytics(store.get(state.slug).state.orders);
+  assert.equal(report.collected, 0);
+  assert.equal(report.monthly, 0);
+  assert.equal(report.activity[0].method, 'paymongo_test');
+});
+
 test('restaurant catalog, cash collection, paid-only kitchen, and admin sales in hosted mode', async t => {
   const origin = 'https://restaurant.example';
   const store = sqliteStore(':memory:');

@@ -1,14 +1,15 @@
 import { randomUUID } from 'node:crypto';
 import { requireThat } from './orders.mjs';
 
-// Local sandbox only: provider calls are outside CAS retries; attempts are reserved first.
+// Test payments only, using either local or Supabase storage. Provider calls stay
+// outside database retries; an explicit server opt-in supplies the test client.
 export function createPaymongoCheckout({ client, mutate, orderView }) {
   return async function payment({ slug, action, input, ownSessions, findTable }) {
-    // Every read/write revalidates the demo flag, active guest-owned session, table
+    // Every read/write revalidates the enabled test client, guest-owned session, table
     // and order method. Guards throw InputError to api.mjs: forbidden sandbox use
     // is 403, an inaccessible payment is 404, and a closed order is 409.
     const owned = current => {
-      requireThat(current.demo && client, 'PayMongo sandbox checkout is unavailable.', 403);
+      requireThat(client, 'PayMongo sandbox checkout is unavailable.', 403);
       const table = findTable(current);
       const sessions = ownSessions(current);
       const order = current.orders.find(row => row.id === input.id && row.table === table.code && sessions.some(s => s.id === row.session && !s.closed));

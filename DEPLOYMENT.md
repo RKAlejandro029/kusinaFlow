@@ -22,6 +22,14 @@ The command needs Node.js 24 and connectivity to your Supabase project. It creat
 3. Deploy and open the production HTTPS URL. Optionally set `APP_ORIGIN` to the final canonical origin, for example `https://restaurant.example` without a trailing slash. Redeploy after editing the variables. Set the same URL in **Supabase → Authentication → URL Configuration → Site URL**.
 4. Use the resulting Vercel production domain or a custom domain when generating table QR codes in the admin portal.
 
+### Optional PayMongo sandbox on Vercel
+
+In the same project's **Production** environment, set `PAYMONGO_TEST_ENABLED=true`, `PAYMONGO_TEST_SECRET_KEY`, and `PAYMONGO_TEST_PUBLIC_KEY`. Store credentials as Secret variables, never in Git. The adapter only accepts PayMongo test keys. Redeploy after changing these values.
+
+Customers can then choose **PayMongo QR Ph · Sandbox**. Use the official test simulator in the payment dialog. Confirmed test orders are saved in Supabase and released to Kitchen, but excluded from real sales totals. This does not enable live bank or wallet payments. Set `PAYMONGO_TEST_ENABLED=false` to disable sandbox checkout.
+
+For this repository's existing deployment, the project is `kusinaflow-ph`, the production branch is `main`, and the stored restaurant slug is `scanserve-ph` (public alias `kusinaflow`). Leave `APP_ORIGIN` unset to validate requests against their own HTTPS origin across the existing Vercel domains. Do not copy the localhost origin into Vercel. Keep the database variables scoped to Production unless a separate preview database is available.
+
 [Vercel Git deployments](https://vercel.com/docs/git) · [Vercel environments](https://vercel.com/docs/deployments/environments)
 
 ## 3. Configure the restaurant and check one order
