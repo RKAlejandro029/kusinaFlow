@@ -27,7 +27,15 @@ export function createCart(getContext) {
 
     modal('Your cart', cart.length ? '<div class="cart-lines">' + cart.map((line, index) => {
       const item = itemById(line.id);
-      return '<div class="cart-line"><div><strong>' + esc(item?.name || 'Unavailable item') + '</strong><small>' + esc(item?.options.filter(option => line.options.includes(option.id)).map(option => option.name).join(', ')) + (line.notes ? ' · ' + esc(line.notes) : '') + '</small><div class="actions"><button class="text-button" type="button" data-line-note="' + index + '" aria-label="Edit note for ' + esc(item?.name || 'item') + '">' + (line.notes ? ui('Edit note') : ui('Add note')) + '</button><button class="text-button" data-remove="' + index + '"><span data-copy="Remove">Remove</span></button></div></div><label><span data-copy="Qty">Qty</span><input type="number" min="1" max="20" value="' + line.quantity + '" data-qty="' + index + '" aria-label="Quantity for ' + esc(item?.name || 'item') + '"></label><strong>' + currency(item ? amount(item, line) : 0) + '</strong></div>';
+      const itemLabel = 'cart-item-' + index;
+      const noteLabel = 'cart-note-' + index;
+      return '<div class="cart-line"><div><strong id="' + itemLabel + '">' + esc(item?.name || 'Unavailable item') + '</strong><small>'
+        + esc(item?.options.filter(option => line.options.includes(option.id)).map(option => option.name).join(', ')) + (line.notes ? ' · ' + esc(line.notes) : '')
+        + '</small><div class="actions"><button class="text-button" type="button" data-line-note="' + index + '" aria-labelledby="' + noteLabel + ' ' + itemLabel + '">'
+        + '<span id="' + noteLabel + '">' + ui(line.notes ? 'Edit note' : 'Add note') + '</span></button>'
+        + '<button class="text-button" data-remove="' + index + '"><span data-copy="Remove">Remove</span></button></div></div>'
+        + '<label><span data-copy="Qty">Qty</span><input type="number" min="1" max="20" value="' + line.quantity + '" data-qty="' + index
+        + '" aria-label="Quantity for ' + esc(item?.name || 'item') + '"></label><strong>' + currency(item ? amount(item, line) : 0) + '</strong></div>';
     }).join('') + '</div><div class="line-total"><strong><span data-copy="Subtotal">Subtotal</span></strong><strong>' + currency(cartTotal()) + '</strong></div><button class="button" data-guest="checkout"><span data-copy="Review order">Review order</span></button>'
       : '<p class="empty"><span data-copy="Your cart is empty. Add something from the menu.">Your cart is empty. Add something from the menu.</span></p>');
   }

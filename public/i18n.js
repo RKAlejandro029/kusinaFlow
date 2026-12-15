@@ -265,8 +265,8 @@ export function setCopy(element, text) {
 }
 export function languageControl() {
   return '<div class="language-control" role="group" aria-label="Language / Wika">'
-    + '<button type="button" lang="en" data-site-language="en" aria-label="English" aria-pressed="' + (language === 'en') + '">EN</button>'
-    + '<button type="button" lang="fil" data-site-language="fil" aria-label="Filipino" aria-pressed="' + (language === 'fil') + '">FIL</button></div>';
+    + '<button type="button" lang="en" data-site-language="en" aria-label="EN English" aria-pressed="' + (language === 'en') + '">EN</button>'
+    + '<button type="button" lang="fil" data-site-language="fil" aria-label="FIL Filipino" aria-pressed="' + (language === 'fil') + '">FIL</button></div>';
 }
 const translatedAttributes = ['aria-label', 'title', 'placeholder'];
 const selector = '[data-copy],' + translatedAttributes.map(attribute => '[data-copy-' + attribute + ']').join(',');
