@@ -3,12 +3,13 @@ import { ui } from '../i18n.js';
 import { esc, currency } from '../shared/formatting.js';
 
 export function createDialogs(dialog) {
+  dialog.addEventListener('cancel', event => { if (dialog.dataset.saving === 'true') event.preventDefault(); });
   // Shared dialog shell used by feature editors and confirmations. Remove any
   // previous table-details marker so polling does not replace an unrelated editor.
   // Use a labeled heading and move focus into it when opening.
   function showModal(title, body) {
     delete dialog.dataset.serviceTable;
-    dialog.innerHTML = '<div class="modal-head"><h2 id="staff-dialog-title" tabindex="-1">' + ui(title) + '</h2><button class="button light close" aria-label="Close dialog" data-copy-aria-label="Close dialog" data-close>×</button></div>' + body;
+    dialog.innerHTML = '<div class="modal-head"><h2 id="staff-dialog-title" tabindex="-1">' + ui(title) + '</h2><button type="button" class="button light close" aria-label="Close dialog" data-copy-aria-label="Close dialog" data-close>×</button></div>' + body;
     if (!dialog.open) dialog.showModal();
     dialog.querySelector("h2").focus();
   }
@@ -19,8 +20,10 @@ export function createDialogs(dialog) {
     showModal(title, '<form data-form="' + type + '" data-id="' + esc(id) + '">' + input
       + (type === 'settings' || type === 'menu-item' ? '<aside class="configuration-preview"><strong>Applies after saving</strong><p>New quotes use these values. Placed orders keep their recorded totals.</p>'
         + '<p id="configuration-preview"></p></aside>' : '')
-      + '<button class="button">' + ({ 'table-ready': 'Clear table', 'flag-kitchen': 'Send issue', 'resolve-kitchen': 'Confirm resolution',
-        'menu-item': 'Save dish', 'reassign-serving': 'Save assignment' }[type] || 'Save ' + type) + '</button><p class="feedback" role="status"></p></form>');
+      + '<button class="button">' + ui({ 'table-ready': 'Clear table', 'flag-kitchen': 'Send issue', 'resolve-kitchen': 'Confirm resolution',
+        'menu-item': 'Save dish', 'reassign-serving': 'Save assignment', 'table-order': 'Place Pay later order',
+        settings: 'Save restaurant', employee: 'Save staff role', promotion: 'Save promotion',
+        table: 'Save table', branch: 'Save branch', category: 'Save category', menu: 'Save menu' }[type] || 'Save changes') + '</button><p class="feedback" role="status" aria-live="polite"></p></form>');
     const editor = dialog.querySelector('form');
     const preview = editor.querySelector('#configuration-preview');
     if (!preview) return;

@@ -7,6 +7,7 @@ export function createOrdersTicket(getContext) {
   // to events.js; API rules are the final authority if state changes after rendering.
   function orderActions(order) {
     const { orderSteps, data, active, kitchenStation, command, edit } = getContext();
+    if (order.canEdit) return '';
 
     const availableStatuses = (orderSteps[order.status] || []).filter(([next, , roles]) => {
       if (!roles.split(' ').includes(data.role)) return false;
@@ -65,8 +66,10 @@ export function createOrdersTicket(getContext) {
     return '<article class="ticket"><div class="order-head"><div><p class="ticket-context">' + esc(branch(order.branch)) + ' · ' + time(order.createdAt) + '</p><h3>Table ' + esc(order.tableName) + ' <small>#' + order.number + '</small></h3></div>' + badge(order.status) + '</div>'
       + (active === 'Service' && !['completed', 'rejected', 'cancelled'].includes(order.status) && serviceDay(order.createdAt) < serviceDay(Date.now()) ? '<p class="carryover">Unfinished from ' + esc(serviceDate.format(new Date(order.createdAt))) + '</p>' : '')
       + (active === 'Service' || minutes === null ? '' : '<p class="' + (delayed ? 'attention' : 'muted') + '">Prep time · ' + minutes + ' min' + (delayed ? ' · delayed' : '') + '</p>')
-      + (waiting === null ? '' : '<p class="' + (waiting >= data.targetMinutes ? 'attention' : 'muted') + '">Waiting · ' + waiting + ' min</p>')
+      + (waiting === null ? '' : '<p class="' + (waiting >= data.targetMinutes ? 'attention' : 'muted') + '">Waiting · ' + waiting + ' min' + (waiting >= data.targetMinutes ? ' · over target' : '') + '</p>')
       + (order.kitchenIssue && !order.kitchenIssue.resolvedAt ? '<p class="attention">Kitchen issue · ' + esc(order.kitchenIssue.reason) + '</p>' : '')
+      + (order.customerName ? '<p><strong>' + esc(order.customerName) + '</strong></p>' : '')
+      + (order.canEdit ? '<p class="muted">Customer can edit until ' + time(order.editUntil) + '. Waiting before Service review.</p>' : '')
       + (order.orderNote ? '<p class="attention">Whole-order note · ' + esc(order.orderNote) + '</p>' : '')
       + '<ul class="ticket-lines">' + order.items.map((line, index) => {
         if (active === 'Kitchen' && kitchenStation && stationFor(line) !== kitchenStation) return '';

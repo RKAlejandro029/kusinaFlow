@@ -49,6 +49,7 @@ export function createOrderTracking(getContext) {
       return '<article class="order-card"><div class="order-head"><div><p class="overline">TABLE ' + esc(order.tableName) + '</p><h2>Order #' + order.number + '</h2></div>'
         + (order.awaitingServiceApproval ? '<span class="status pending"><span data-copy="Waiting for Service">Waiting for Service</span></span>'
           : waitingForCash && !order.payAfter ? '<span class="status pending"><span data-copy="Awaiting payment">Awaiting payment</span></span>' : badge(order.status)) + '</div>'
+        + (order.customerName ? '<p><strong>' + esc(order.customerName) + '</strong></p>' : '')
         + (order.awaitingServiceApproval ? '<p class="order-notice">Service is reviewing your order. Once accepted, it goes to the kitchen.</p>' : '')
         + (waitingForCash && !order.payAfter ? '<div class="order-notice"><strong>Cash balance due: ' + currency(due) + '</strong><span>'
           + (billRequested ? 'Service has your bill request. ' : 'Pay Service at your table. ') + 'Kitchen starts after your full payment is recorded.</span></div>'
@@ -59,7 +60,8 @@ export function createOrderTracking(getContext) {
         + (order.payment.method === 'simulated' && order.payment.status === 'paid' ? '<span class="status paid">Paid in full · Test</span>' : badge(order.payment.status)) + '</p>'
         + (order.splits.length ? '<ul class="split-list">' + order.splits.map(row => '<li><span>' + esc(row.name) + '</span><strong>' + currency(row.amount) + '</strong>' + badge(row.paid ? 'paid' : 'pending') + '</li>').join('') + '</ul><p>Remaining · ' + currency(splitRemaining.reduce((sum, row) => sum + row.amount, 0)) + '</p>' : '')
         + '<div class="actions"><button class="button light" data-reorder="' + order.id + '"><span data-copy="Reorder">Reorder</span></button>'
-        + (waitingForCash && !order.awaitingServiceApproval ? '<button class="button light" data-bill-details="' + order.id + '"><span data-copy="View bill">View bill</span></button>' + (billRequested ? '<span class="bill-requested"><span data-copy="Bill requested">Bill requested</span></span>' : '<button class="button" data-bill="' + order.id + '"><span data-copy="Request bill out">Request bill out</span></button>') : '')
+        + (order.canEdit ? '<button class="button" data-edit-order="' + esc(order.id) + '">Edit order</button>' : '')
+        + (waitingForCash && !order.canEdit && !order.awaitingServiceApproval ? '<button class="button light" data-bill-details="' + order.id + '"><span data-copy="View bill">View bill</span></button>' + (billRequested ? '<span class="bill-requested"><span data-copy="Bill requested">Bill requested</span></span>' : '<button class="button" data-bill="' + order.id + '"><span data-copy="Request bill out">Request bill out</span></button>') : '')
         + (order.payment.status === 'paid' ? '<button class="button light" data-payment-details="' + order.id + '"><span data-copy="View payment">View payment</span></button>' : '')
         + (['served', 'completed'].includes(order.status) ? (order.feedbackSubmitted ? '<span class="muted"><span data-copy="Feedback submitted">Feedback submitted</span></span>'
           : '<button class="button light" data-order-feedback="' + order.id + '"><span data-copy="Leave feedback">Leave feedback</span></button>') : '')
@@ -68,7 +70,7 @@ export function createOrderTracking(getContext) {
         + (!terminal && !paid && order.payment.method === 'paymongo_test' ? '<button class="button" data-provider-pay="' + esc(order.id) + '">Open PayMongo test payment</button>' : '')
         + (!terminal && !paid && order.payment.method === 'simulated' ? (!order.splits.length ? '<button class="button" data-pay="' + order.id + '">Open QR Ph test payment</button>'
           : splitRemaining.map(row => '<button class="button light" data-pay="' + order.id + '" data-share="' + row.id + '">Simulate for ' + esc(row.name) + '</button>').join('')) : '') + '</div></article>';
-    }).join('') + '</div>' : '<p class="empty">No orders yet. Browse the menu to start an order.</p>';
+    }).join('') + '</div>' : '<p class="empty">' + (data.visitEnded ? 'Your orders have been cleared.' : 'No orders yet. Browse the menu to start an order.') + '</p>';
   }
 
   // Open the recorded bill or payment acknowledgement. Distinguish outstanding

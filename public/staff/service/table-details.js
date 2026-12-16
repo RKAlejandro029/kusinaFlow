@@ -19,6 +19,7 @@ export function createServiceTableDetails(getContext) {
       + '<section class="service-table-detail"><h3>Requests</h3>' + (requests.length ? requests.map(entry => '<div class="floor-request"><strong>' + (entry.kind === 'bill' ? 'Checkout requested' : esc(assistanceLabel(entry.kind))) + '</strong><span class="muted">Requested ' + time(entry.createdAt) + '</span>'
         + (entry.kind === 'bill' ? command('assist', entry.id, 'Dismiss request') : assistanceActions(entry)) + '</div>').join('') : empty('No active requests.')) + '</section>'
       + '<section class="service-table-detail"><h3>Current orders</h3>' + (orders.length ? orders.map(ticket).join('') : empty('No open orders for this table.')) + '</section>'
+      + (data.role === 'admin' && row.active ? '<button class="button" data-edit="table-order" data-id="' + esc(row.code) + '">Add Pay later order</button>' : '')
       + '<div class="service-table-qr"><button class="button light small" data-qr="' + esc(row.code) + '">Show table QR</button></div>');
     dialog.dataset.serviceTable = row.code;
   }

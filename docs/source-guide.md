@@ -2,6 +2,20 @@
 
 The browser uses native JavaScript modules. Both `npm run dev` (Next.js) and `npm run demo` load the same feature files. The server still owns authorization, payment validation, and order transitions.
 
+## Pay later editing and named table orders
+
+Admin → Settings → Edit settings controls the Pay later edit period in seconds: 5 means five seconds, 120 means two minutes, and 0 disables editing. Enable **Allow Pay after with Service approval** to offer this checkout option. Each placed Pay later order keeps its original deadline; changing Settings affects new orders only. Legacy orders without a deadline remain unchanged. The standalone demo starts with editing disabled until its administrator sets a duration.
+
+Customers enter a name at checkout. Separate phones at one table keep separate private visits and named orders; a name is a label, not a password or permission to edit someone else's order. During the window, **Your orders → Edit order** supports quantities, dishes, add-ons and notes. Customers review the new total before saving. Service approval and payment collection wait until the deadline; Kitchen still requires Service approval. Saving an edit does not restart the clock.
+
+Admins can open **Floor → a table → Add Pay later order** to build a named basket without scanning the table QR. This creates a separate staff-entered visit, not ownership of a customer's phone session.
+
+Change the deadline, revision checks and repricing in `server/orders.mjs`; route permissions, ownership and admin ordering in `server/api.mjs`; basket fields in `public/shared/order-editor.js`; customer events in `public/customer/index.js`; admin entry points in `public/staff/forms.js` and `public/staff/service/table-details.js`. `test/order-editing.test.mjs` covers ownership, expiry, handoff, prices, concurrent edits and repeated admin submissions.
+
+QR payments do not use this edit window. PayMongo QR Ph cannot reserve funds for later capture. A completed QR payment requires an actual refund to return money; the app must never describe it as a reversible hold.
+
+When Service clears a table, its closed sessions stop appearing in customer menu responses. Open customer pages clear their orders, dining summary, saved basket, checkout attempt and payment/edit dialogs on the next automatic update. Staff history and sales remain stored. The customer scans the QR again to begin a fresh visit; old tabs cannot place orders into that new visit.
+
 ## Source folder map for the team
 
 Project root on Ralph's computer: `C:\Users\ralph\Desktop\KusinaFlow\kusinaFlow`.
@@ -135,3 +149,11 @@ For example, to change cash collection, start with the ticket button in `staff/o
 `staff/index.js` owns mutable page state. The feature context exposes getters for current values and setters only for fields a feature needs to change. Read context when a callback runs, especially after an awaited save: polling can replace `data` while the user is editing. Do not register another click or polling listener inside a render function.
 
 Comments at the top of feature files describe ownership. Inline comments explain business rules, units and race protection rather than narrating obvious JavaScript. Menu prices use integer centavos in storage and pesos in edit forms. Service dates use Philippine time.
+
+## Interface review
+
+Shared popup presentation lives in `public/site.css`; staff refinements live in `public/staff/styles.css`. Staff save handlers mark the dialog as saving, prevent duplicate submissions and dismissal until the request finishes, and preserve inputs when saving fails. Sidebar animations honor the device's reduced-motion setting.
+
+Run `node scripts/ui-review.mjs` to review all admin sections, available editor types, the customer order path, payment simulation, receipt, feedback, and staff permission screens at representative widths and themes. It uses a disposable in-memory SQLite restaurant and installed Microsoft Edge. It never writes hosted restaurant data. Captures and the measured overflow/button-label inventory are saved under `.impeccable/review/all-pages/`.
+
+Optionally set `UI_REVIEW_LIVE_ORIGIN=http://localhost:3000` to include read-only captures of the locally running restaurant homepage, sign-in, password recovery, and photo credits. Passwords are never submitted to the live app by this review.

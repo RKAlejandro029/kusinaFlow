@@ -174,7 +174,9 @@ export async function staffPage(slug, view) {
   const theme = root.querySelector('.top [data-theme-toggle]');
   const language = root.querySelector('.top .language-control');
   if (theme && language) root.querySelector('.staff-account-actions').prepend(language, theme);
-  const syncNavigation = () => { staffNavigation.open = desktopStaff.matches; };
+  const tabletStaff = matchMedia('(min-width:40rem)');
+  const syncNavigation = () => { staffNavigation.open = desktopStaff.matches || isAdmin && tabletStaff.matches; };
+  tabletStaff.addEventListener('change', syncNavigation);
   desktopStaff.addEventListener('change', syncNavigation);
   syncNavigation();
   reportBranch.addEventListener('change', event => {
@@ -267,6 +269,11 @@ export async function staffPage(slug, view) {
       if (!denied && link.dataset.staffSection === active) link.setAttribute('aria-current', 'page');
       else link.removeAttribute('aria-current');
     }
+    const moreButton = root.querySelector('[data-staff-more]');
+    if (moreButton) {
+      if (!denied && !['Overview', 'Kitchen', 'Service', 'Orders'].includes(active)) moreButton.setAttribute('aria-current', 'true');
+      else moreButton.removeAttribute('aria-current');
+    }
   }
   // Recognize only same-origin staff routes we can render without a full reload.
   // Return null for unrelated links so normal browser navigation can handle them.
@@ -291,7 +298,7 @@ export async function staffPage(slug, view) {
     if (dialog.open) dialog.close();
     salesObserver?.disconnect();
     content.replaceChildren();
-    if (!desktopStaff.matches) staffNavigation.open = false;
+    if (!desktopStaff.matches && !(isAdmin && tabletStaff.matches)) staffNavigation.open = false;
     updateHeading();
     render();
     heading.focus({ preventScroll: true });

@@ -17,7 +17,7 @@ export async function createDemo({ path = new URL('../data/demo.sqlite', import.
   const store = sqliteStore(path instanceof URL ? path : String(path));
   await seedDemo(store);
   const api = createApi({ store, origin, demoEnabled: true, demoSecret: randomBytes(32), paymongoClient });
-  const assets = { '/app.js': 'text/javascript', '/staff.js': 'text/javascript', '/sync.js': 'text/javascript', '/i18n.js': 'text/javascript', '/sales.js': 'text/javascript', '/site.css': 'text/css', '/logo.svg': 'image/svg+xml' };
+  const assets = { '/app.js': 'text/javascript', '/theme.js': 'text/javascript', '/plus-jakarta-sans.woff2': 'font/woff2', '/staff.js': 'text/javascript', '/sync.js': 'text/javascript', '/i18n.js': 'text/javascript', '/sales.js': 'text/javascript', '/site.css': 'text/css', '/logo.svg': 'image/svg+xml' };
   // Explicit module allowlist: every imported feature must be served as JS, not
   // the HTML fallback. Add new files here; frontend-features.test.mjs checks MIME
   // types for all modules. Do not replace this with arbitrary filesystem access.
@@ -52,6 +52,8 @@ export async function createDemo({ path = new URL('../data/demo.sqlite', import.
   "/customer/menu.js",
   "/customer/order-tracking.js",
   "/shared/api.js",
+  "/shared/order-editor.js",
+  "/shared/motion.js",
   "/shared/formatting.js"
   ]) assets[path] = path.endsWith('.css') ? 'text/css' : 'text/javascript';
   const document = await readFile(new URL('../server/shell.html', import.meta.url));
@@ -77,7 +79,7 @@ export async function createDemo({ path = new URL('../data/demo.sqlite', import.
       }
       if (Object.hasOwn(assets, url.pathname)) {
         const data = await readFile(new URL('../public' + url.pathname, import.meta.url));
-        res.writeHead(200, { 'Content-Type': assets[url.pathname] + '; charset=utf-8', 'X-Content-Type-Options': 'nosniff' });
+        res.writeHead(200, { 'Content-Type': assets[url.pathname] + (assets[url.pathname].startsWith('font/') ? '' : '; charset=utf-8'), 'X-Content-Type-Options': 'nosniff' });
         res.end(data);
         return;
       }

@@ -55,19 +55,24 @@ export function makeQuote(state, lines) {
   return { items, subtotal, tax, service, total: subtotal + tax + service };
 }
 
-export const awaitingServiceApproval = order => order.payAfter === true && !order.serviceApprovedAt
+// The deadline belongs to this order, not the restaurant's current setting.
+// Changing Settings later must not shorten or restart a customer's edit window.
+export const editingOrder = order => order.payAfter === true && order.status === 'received'
+  && !order.serviceApprovedAt && order.payment.status === 'pending' && !order.splits.some(row => row.paid)
+  && Date.parse(order.editUntil) > Date.now();
+export const awaitingServiceApproval = order => !editingOrder(order) && order.payAfter === true && !order.serviceApprovedAt
   && order.payment.status === 'pending' && order.status === 'received';
 // Shared release rule consumed by API snapshots and kitchen views: fully paid
 // orders may proceed, or an eligible pay-after order may proceed once Service
 // approved it. Preparation status alone is not proof of payment/approval.
-export const releasedToKitchen = order => order.payment.status === 'paid'
-  || (order.payAfter === true && Boolean(order.serviceApprovedAt) && !['rejected', 'cancelled'].includes(order.status));
+export const releasedToKitchen = order => !editingOrder(order) && (order.payment.status === 'paid'
+  || (order.payAfter === true && Boolean(order.serviceApprovedAt) && !['rejected', 'cancelled'].includes(order.status)));
 
 // Create one order for a guest session and checkout key. First recover any
 // existing matching attempt, then validate the current quote against expectedTotal.
 // A changed total throws 409 for customer review. The new order starts pending;
 // recording it does not itself release an unpaid pay-now order to Kitchen.
-export function placeOrder(state, { table, session, method, timing, key, lines, expectedTotal, catalog = state, pausedMessage = '', paymongoTestEnabled = false }) {
+export function placeOrder(state, { table, session, method, timing, key, lines, expectedTotal, customerName, orderNote, catalog = state, pausedMessage = '', paymongoTestEnabled = false }) {
   requireThat(typeof key === 'string' && /^[a-z0-9-]{16,64}$/i.test(key), 'Refresh checkout and try again.');
   // A customer may press Place order again after a slow connection. If this
   // is the same checkout attempt, return its already-saved order rather than
@@ -82,9 +87,25 @@ export function placeOrder(state, { table, session, method, timing, key, lines, 
   const now = new Date().toISOString();
   const order = { ...quote, id: randomUUID(), number: state.nextNumber++, key, session: session.id,
     table: table.code, tableName: table.name, branch: table.branch,
+    customerName: clean(customerName, 80) || 'Guest', orderNote: clean(orderNote, 250), revision: 0,
+    ...(timing === 'after' ? { editUntil: new Date(Date.now() + (state.orderEditGraceSeconds ?? 5) * 1000).toISOString() } : {}),
     status: 'received', history: [{ status: 'received', at: now }], createdAt: now,
     payment: { method, status: 'pending', paidAt: null, ...(method === 'simulated' ? { testExpiresAt: new Date(Date.now() + 15 * 60000).toISOString() } : {}) }, splits: [], ...(timing === 'after' ? { payAfter: true } : {}) };
   state.orders.push(order);
+  return order;
+}
+
+// Reprice an owned Pay later order while its fixed window is still open.
+// The revision prevents a second phone/tab from overwriting a newer saved edit.
+// Paid orders and any split with money collected cannot enter this path.
+export function editOrder(order, catalog, input) {
+  requireThat(editingOrder(order), 'Your order is with Service now. Ask a staff member for changes.', 409);
+  requireThat(input.revision === (order.revision || 0), 'This order changed. Reopen it before editing.', 409);
+  const quote = makeQuote(catalog, input.lines);
+  requireThat(quote.total === input.expectedTotal, 'Your total changed. Review the order again.', 409);
+  requireThat(clean(input.customerName, 80), 'Enter the customer name.');
+  Object.assign(order, quote, { customerName: clean(input.customerName, 80), orderNote: clean(input.orderNote, 250),
+    revision: (order.revision || 0) + 1, editedAt: new Date().toISOString(), splits: [] });
   return order;
 }
 
@@ -155,6 +176,7 @@ export function renewTestPayment(order, demo) {
 // This is separate from PayMongo verification: the provider checkout handler
 // confirms its own paid state and cannot be approved by a guest button claim.
 export function payOrder(order, actor, input, demo) {
+  requireThat(!editingOrder(order), 'Wait for the customer edit period to finish before collecting payment.', 409);
   requireThat(!['rejected', 'cancelled'].includes(order.status) && order.payment.status !== 'refunded', 'This order cannot be paid.');
   if (actor === 'guest') {
     requireThat(demo && order.payment.method === 'simulated', 'Only staff can record cash payments.', 403);

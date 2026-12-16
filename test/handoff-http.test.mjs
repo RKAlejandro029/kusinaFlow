@@ -61,6 +61,18 @@ test('customer → service → kitchen → service → customer across independe
   const cleared = await service('staff');
   assert.equal(cleared.sessions.some(row => row.table === 'demo-table-12'), false);
   assert.equal(cleared.tables.find(row => row.code === 'demo-table-12').visit, 1);
+  const customerCleared = await guest('menu', { visit: 0 });
+  assert.deepEqual(customerCleared.orders, []);
+  assert.deepEqual(customerCleared.visitOrderIds, []);
+  assert.deepEqual(customerCleared.billRequests, []);
+  assert.deepEqual(customerCleared.assistanceRequests, []);
+  assert.equal(customerCleared.session, undefined);
+  assert.equal(customerCleared.visit, 1);
+  assert.equal(find(cleared).status, 'completed', 'clearing the customer view must preserve staff history');
+  await guest('order', { lines, key: randomUUID(), method: 'cash', expectedTotal: quote.total, visit: 0 }, true, 410);
+  const nextOrder = await guest('order', { lines, key: randomUUID(), method: 'cash', expectedTotal: quote.total, visit: 1 }, true);
+  const nextVisit = await guest('menu', { visit: 1 });
+  assert.deepEqual(nextVisit.orders.map(row => row.id), [nextOrder.id], 'reusing the same phone must not restore the cleared orders');
   await service('staff/table-ready', { id: 'demo-table-12', visit: 0 }, true, 409);
   const asset = await fetch(base + '/sync.js');
   assert.match(asset.headers.get('content-type'), /javascript/);

@@ -9,6 +9,13 @@ import { ui } from '../i18n.js';
 export function renderSidebar({ data, allowed, isAdmin, roleName, basePath }) {
   const groups = adminGroups.map(([label, links]) => [label, links.filter(([name]) => allowed.includes(name))]).filter(([, links]) => links.length);
   const sectionLabel = (name, label) => !isAdmin && name === 'Tables' ? 'Tables' : label;
+  const primary = ['Overview', 'Kitchen', 'Service', 'Orders'];
+  const mobileLink = ([name, title, path]) => '<a href="' + basePath + '/' + name.toLowerCase() + '" data-staff-section="' + name + '">' + adminIcon(path) + '<span>' + ui(name === 'Overview' ? 'Overview' : name === 'Service' ? 'Service' : title) + '</span></a>';
+  const mobile = !isAdmin ? '' : '<nav class="staff-mobile-nav" aria-label="Admin navigation">'
+    + groups.flatMap(([, links]) => links).filter(([name]) => primary.includes(name)).map(mobileLink).join('')
+    + '<button type="button" data-staff-more aria-haspopup="dialog" aria-expanded="false" aria-controls="staff-more">' + adminIcon('M4 6h16M4 12h16M4 18h16') + ui('More') + '</button></nav>'
+    + '<dialog id="staff-more" aria-labelledby="staff-more-title"><div class="modal-head"><h2 id="staff-more-title">' + ui('More') + '</h2><button type="button" class="button light" data-close-more aria-label="Close dialog">×</button></div><nav aria-label="Restaurant management">'
+    + groups.filter(([, links]) => links.some(([name]) => !primary.includes(name))).map(([label, links]) => '<div class="staff-console-group"><p>' + ui(label) + '</p>' + links.filter(([name]) => !primary.includes(name)).map(mobileLink).join('') + '</div>').join('') + '</nav></dialog>';
   return '<aside class="staff-rail"><div class="staff-console-brand"><a class="brand" aria-label="KusinaFlow" href="' + basePath + '"><img src="/logo.svg" width="48" height="48" alt=""><span>Kusina<b>Flow</b></span></a>'
     + (data.role === 'service' ? '' : '<button class="rail-toggle" type="button" aria-label="Collapse sidebar" title="Collapse sidebar" aria-expanded="true">' + adminIcon('M14 6l-6 6 6 6') + '</button>') + '</div>'
     + '<div class="staff-context"><strong id="staff-context-name">' + esc(data.name) + '</strong><div id="staff-report-branch"></div></div>'
@@ -18,7 +25,7 @@ export function renderSidebar({ data, allowed, isAdmin, roleName, basePath }) {
     + '</nav></details>'
     + '<div class="staff-account"><span class="staff-avatar" aria-hidden="true">' + roleName[0] + '</span><strong>' + roleName
     + '</strong><div class="staff-account-actions"><button type="button" class="button light small" data-logout aria-label="Sign out" data-copy-aria-label="Sign out" title="Sign out" data-copy-title="Sign out">'
-    + adminIcon('M10 4h9v16h-9M4 12h11m-4-4 4 4-4 4') + '</button></div></div></aside>';
+    + adminIcon('M10 4h9v16h-9M4 12h11m-4-4 4 4-4 4') + '</button></div></div>' + mobile + '</aside>';
 }
 
 // Bind collapse behavior once after mounting the shell. Read/store the user's
@@ -26,6 +33,12 @@ export function renderSidebar({ data, allowed, isAdmin, roleName, basePath }) {
 // Cancel previous animations before a new toggle so rapid clicks do not stack
 // competing transforms. This changes layout only, not the active staff route.
 export function initializeSidebar({ root, data, staffNavigation, desktopStaff, consoleRoot }) {
+  const more = root.querySelector('#staff-more');
+  const moreButton = root.querySelector('[data-staff-more]');
+  moreButton?.addEventListener('click', () => { more.showModal(); moreButton.setAttribute('aria-expanded', 'true'); });
+  more?.addEventListener('click', event => { if (event.target.closest('[data-close-more],a')) more.close(); });
+  more?.addEventListener('close', () => moreButton.setAttribute('aria-expanded', 'false'));
+  matchMedia('(min-width:40rem)').addEventListener('change', event => { if (event.matches && more?.open) more.close(); });
   const railToggle = root.querySelector('.rail-toggle');
   consoleRoot.dataset.sidebarMotion = 'on';
   let railCollapsed = false;
@@ -46,7 +59,7 @@ export function initializeSidebar({ root, data, staffNavigation, desktopStaff, c
     railCollapsed = !railCollapsed;
     try { localStorage.setItem('kusinaflow-rail-collapsed', String(railCollapsed)); } catch { /* Keep the session preference. */ }
     syncRail();
-    if (desktopStaff.matches) {
+    if (desktopStaff.matches && !matchMedia('(prefers-reduced-motion:reduce)').matches) {
       const opening = !railCollapsed;
       const easing = 'cubic-bezier(.16,1,.3,1)';
       const links = [...staffNavigation.querySelectorAll('[data-staff-section]')];

@@ -17,7 +17,7 @@ export const views = {
 };
 
 export const adminGroups = [
-  ['Live', [['Overview', 'Today', 'M12 2v2m0 16v2M2 12h2m16 0h2M16 12a4 4 0 1 1-8 0 4 4 0 0 1 8 0Z'], ['Kitchen', 'Kitchen', 'M12 3c2 4-2 5 1 8l2-3c2 3 3 4 3 7a6 6 0 0 1-12 0c0-4 4-6 6-12Z'], ['Service', 'Floor', 'M3 3h7v7H3zm11 0h7v7h-7zM3 14h7v7H3zm11 0h7v7h-7z'], ['Orders', 'Orders', 'M5 3h14v18l-4-2-3 2-3-2-4 2zM8 8h8m-8 4h8']]],
+  ['Live', [['Overview', 'Overview', 'M12 2v2m0 16v2M2 12h2m16 0h2M16 12a4 4 0 1 1-8 0 4 4 0 0 1 8 0Z'], ['Kitchen', 'Kitchen', 'M12 3c2 4-2 5 1 8l2-3c2 3 3 4 3 7a6 6 0 0 1-12 0c0-4 4-6 6-12Z'], ['Service', 'Service desk', 'M3 3h7v7H3zm11 0h7v7h-7zM3 14h7v7H3zm11 0h7v7h-7z'], ['Orders', 'Orders', 'M5 3h14v18l-4-2-3 2-3-2-4 2zM8 8h8m-8 4h8']]],
   ['Manage', [['Menu', 'Menu', 'M4 4h14v16H4zM8 8h6m-6 4h6'], ['Tables', 'Tables & QR', 'M3 3h7v7H3zm11 0h7v7h-7zM3 14h7v7H3zm11 0h3v3h-3zm4 4h3v3h-3z'], ['People', 'Team', 'M15 7a4 4 0 1 1-8 0 4 4 0 0 1 8 0ZM3 21v-2a5 5 0 0 1 5-5h6a5 5 0 0 1 5 5v2'], ['Promotions', 'Promos', 'M3 3h8l10 10-8 8L3 11zM7 7h.01']]],
   ['Reports', [['Analytics', 'Insights', 'M3 20h18M4 15l5-5 4 3 7-8m-5 0h5v5'], ['Payments', 'Payments', 'M3 5h18v14H3zm0 5h18m-14 5h3']]],
   ['System', [['Settings', 'Settings', 'M3 6h6m4 0h8M3 12h11m4 0h3M3 18h3m4 0h11M9 4v4m5 2v4M6 16v4']]]

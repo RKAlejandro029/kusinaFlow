@@ -1,7 +1,7 @@
 // Sandbox QR dialog and server-backed payment checks. Only provider confirmation releases the order to Kitchen.
 import { esc, currency, manilaClock } from '../shared/formatting.js';
 
-export function createProviderPayment({ api, modal, upsertOrder, dialog }) {
+export function createProviderPayment({ api, modal, upsertOrder, dialog, isActive = () => true }) {
   // Called after sandbox checkout or when reopening payment. POST the order ID
   // to the server, which verifies ownership and creates/reuses a provider QR.
   // Render only its returned result; a paid order closes this dialog immediately.
@@ -10,6 +10,9 @@ export function createProviderPayment({ api, modal, upsertOrder, dialog }) {
     // Ask our server for the QR, not PayMongo directly from the browser. Our
     // server knows this order’s true amount and keeps the secret API key private.
     const result = await api('paymongo-test/create', { id: order.id }, 'POST');
+    // Service may have cleared this table while the provider request was slow.
+    // Never reopen an old party's payment dialog after its visit has ended.
+    if (!isActive()) return;
     upsertOrder(result.order);
     if (result.order.payment.status === 'paid') { dialog.close(); return; }
     const qr = result.qr;
@@ -34,6 +37,7 @@ export function createProviderPayment({ api, modal, upsertOrder, dialog }) {
   // openProviderPayment path. quiet keeps background checks from changing pages.
   async function checkProviderPayment(id) {
     const { order } = await api('paymongo-test/check', { id }, 'POST');
+    if (!isActive()) return order;
     upsertOrder(order, { quiet: true });
     if (dialog.dataset.providerOrder === id) {
       if (order.payment.status === 'paid') { delete dialog.dataset.providerOrder; dialog.close(); }

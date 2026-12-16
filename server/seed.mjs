@@ -10,7 +10,7 @@ export function demoRestaurant() {
   return {
     slug: 'mesa-demo', name: 'Mesa at Bayan', demo: true,
     description: 'Filipino favorites for the whole table.',
-    taxBps: 0, serviceBps: 0, targetMinutes: 20, nextNumber: 101,
+    taxBps: 0, serviceBps: 0, targetMinutes: 20, orderEditGraceSeconds: 0, nextNumber: 101,
     branches: [{ id: 'qc', name: 'Quezon City' }, { id: 'makati', name: 'Makati' }],
     tables: [{ code: 'demo-table-12', name: '12', branch: 'qc', active: true },
       { code: 'demo-table-04', name: '04', branch: 'qc', active: true },

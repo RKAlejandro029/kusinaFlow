@@ -15,7 +15,7 @@ export function createServiceIndex(getContext) {
     const served = current.filter(order => order.status === 'served' && !issues.includes(order));
     const approval = current.filter(order => order.awaitingServiceApproval);
     const awaiting = current.filter(order => order.payment.method === 'cash' && order.payment.status === 'pending'
-      && !issues.includes(order) && !order.awaitingServiceApproval && !['ready', 'served'].includes(order.status));
+      && !order.canEdit && !issues.includes(order) && !order.awaitingServiceApproval && !['ready', 'served'].includes(order.status));
     const partial = current.filter(order => order.status === 'preparing' && order.kitchenReleased && order.items.some(line => line.readyAt) && !issues.includes(order));
     const assistance = data.assistance.filter(row => row.kind !== 'bill');
     const bills = data.assistance.filter(row => row.kind === 'bill' && current.some(order => order.id === row.orderId && order.payment.status === 'pending'));

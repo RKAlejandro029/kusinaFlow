@@ -1,6 +1,7 @@
 import { createApi } from './api.mjs';
 import { postgresStore } from './store.mjs';
 import { createPayMongoTestClient } from './paymongo-test.mjs';
+import { networkInterfaces } from 'node:os';
 
 let handler;
 
@@ -18,7 +19,15 @@ export async function hostedApi(request) {
   if (!handler) {
     const paymongoClient = process.env.PAYMONGO_TEST_ENABLED === 'true'
       ? createPayMongoTestClient({ secretKey: process.env.PAYMONGO_TEST_SECRET_KEY, publicKey: process.env.PAYMONGO_TEST_PUBLIC_KEY }) : undefined;
-    handler = createApi({ store: postgresStore({ url, key }), defaultSlug, supabaseUrl: url, anonKey, adminKey: key, origin, paymongoClient });
+    // Next's wildcard listening address differs from the browser's local host.
+    // Trust only this machine's addresses, on this dev server's port.
+    const port = new URL(request.url).port;
+    const additionalOrigins = process.env.NODE_ENV === 'development'
+      ? ['localhost', '127.0.0.1', ...Object.values(networkInterfaces()).flatMap(rows =>
+        (rows || []).filter(row => row.family === 'IPv4').map(row => row.address))]
+        .map(host => 'http://' + host + (port ? ':' + port : ''))
+      : [];
+    handler = createApi({ store: postgresStore({ url, key }), defaultSlug, supabaseUrl: url, anonKey, adminKey: key, origin, additionalOrigins, paymongoClient });
   }
   return handler(request);
 }

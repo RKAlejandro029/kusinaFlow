@@ -1,4 +1,5 @@
 import { api, setApiContext } from './shared/api.js';
+import { playFeedback } from './shared/motion.js';
 export { api } from './shared/api.js';
 import { initializeLanguage, languageControl, setCopy, ui } from './i18n.js';
 export { keepViewSynced } from './sync.js';
@@ -32,6 +33,7 @@ export function notify(message, error = false) {
   const toast = document.querySelector('.toast');
   setCopy(toast, message);
   toast.className = 'toast shown' + (error ? ' error' : '');
+  playFeedback(toast, 'notice');
   clearTimeout(toastTimer);
   toastTimer = setTimeout(() => { toast.className = 'toast'; }, 5200);
 }

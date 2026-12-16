@@ -5,7 +5,7 @@ import { branchCatalog, orderingMessage, restaurantMenus } from './catalog.mjs';
 import { demoRestaurant } from './seed.mjs';
 import { guestCookie, publicRestaurantSlug, storedRestaurantSlug } from './restaurant-links.mjs';
 import { createPaymongoCheckout } from './paymongo-checkout.mjs';
-import { analytics, awaitingServiceApproval, clean, InputError, makeQuote, payOrder, placeOrder, recommendations, refundOrder, renewTestPayment, releasedToKitchen, requireThat, roles, splitOrder, transitions, updateStatus } from './orders.mjs';
+import { analytics, awaitingServiceApproval, clean, editOrder, editingOrder, InputError, makeQuote, payOrder, placeOrder, recommendations, refundOrder, renewTestPayment, releasedToKitchen, requireThat, roles, splitOrder, transitions, updateStatus } from './orders.mjs';
 
 const staffCookie = 'scanserve_auth';
 const recoveryCookie = 'scanserve_recovery';
@@ -23,6 +23,7 @@ const staffIdPattern = /^[a-z0-9][a-z0-9._-]{2,31}$/;
 // Guest polling needs status/expiry, not another guest’s session or provider QR.
 const orderView = order => {
   const view = { ...order, kitchenReleased: releasedToKitchen(order), awaitingServiceApproval: awaitingServiceApproval(order),
+    canEdit: editingOrder(order),
     feedbackSubmitted: Boolean(order.feedback) };
   delete view.key;
   delete view.session;
@@ -81,7 +82,7 @@ function limit(state, key, limit, duration = 60000) {
   else state.rates.push({ key, until: now + duration, count: 1 });
 }
 
-export function createApi({ store, origin, defaultSlug, demoEnabled = false, supabaseUrl, anonKey, adminKey, demoSecret, fetcher = fetch, paymongoClient }) {
+export function createApi({ store, origin, additionalOrigins = [], defaultSlug, demoEnabled = false, supabaseUrl, anonKey, adminKey, demoSecret, fetcher = fetch, paymongoClient }) {
   const auth = createAuth({ supabaseUrl, anonKey, adminKey, demoSecret, fetcher });
   const paymongoEnabled = slug => Boolean(paymongoClient && (!defaultSlug || slug === defaultSlug));
 
@@ -114,7 +115,7 @@ export function createApi({ store, origin, defaultSlug, demoEnabled = false, sup
       requireThat(post || request.method === 'GET', 'Method not allowed.', 405);
       if (post) {
         const source = request.headers.get('origin');
-        requireThat(!source || source === (origin || url.origin), 'Request origin is invalid.', 403);
+        requireThat(!source || source === (origin || url.origin) || additionalOrigins.includes(source), 'Request origin is invalid.', 403);
         requireThat(request.headers.get('sec-fetch-site') !== 'cross-site', 'Request origin is invalid.', 403);
       }
       const input = post ? await readJSON(request) : Object.fromEntries(url.searchParams);
@@ -206,7 +207,7 @@ export function createApi({ store, origin, defaultSlug, demoEnabled = false, sup
           categories: state.categories, menus: restaurantMenus(state), employees: state.employees.map(({ id, name, loginId, role }) =>
             ({ key: employeeKey(slug, id), name, loginId, role })), promotions: state.promotions,
           settings: { name: state.name, description: state.description, taxBps: state.taxBps, serviceBps: state.serviceBps,
-            targetMinutes: state.targetMinutes, payAfterEnabled: state.payAfterEnabled ?? state.demo,
+            targetMinutes: state.targetMinutes, orderEditGraceSeconds: state.orderEditGraceSeconds ?? 5, payAfterEnabled: state.payAfterEnabled ?? state.demo,
             assistanceEnabled: state.assistanceEnabled !== false }, analytics: analytics(state.orders) } : base);
       }
       if (action === 'staff/employee-password' && post) {
@@ -257,7 +258,27 @@ export function createApi({ store, origin, defaultSlug, demoEnabled = false, sup
             Object.assign(current, demoRestaurant());
             return { ok: true };
           }
-          if (task === 'table-ready') {
+          if (task === 'table-order') {
+            requireThat(role === 'admin', 'Only administrators can add table orders.', 403);
+            requireThat(current.payAfterEnabled ?? current.demo, 'Enable Pay after in Settings first.', 409);
+            const table = current.tables.find(row => row.code === input.id && row.active);
+            requireThat(table, 'Choose an active table.', 404);
+            requireThat(input.visit === (table.visit || 0), 'The table visit changed. Reopen the table.', 409);
+            requireThat(clean(input.customerName, 80), 'Enter the customer name.');
+            // One explicit admin checkout key creates one named party at this table.
+            // Retrying Save recovers it; it never takes over a phone's private visit.
+            let session = current.sessions.find(row => row.adminOrderKey === input.key && row.table === table.code && !row.closed);
+            if (!session) {
+              session = { id: randomUUID(), table: table.code, adminOrderKey: input.key, createdAt: new Date().toISOString(), closed: null };
+              current.sessions.push(session);
+            }
+            const branch = current.branches.find(row => row.id === table.branch);
+            const catalog = branchCatalog(current, branch);
+            const order = placeOrder(current, { ...input, table, session, method: 'cash', timing: 'after', catalog,
+              pausedMessage: orderingMessage(branch), expectedTotal: makeQuote(catalog, input.lines).total });
+            current.audit.push({ action: 'admin-table-order', actor: user.id, subject: order.id, branch: order.branch, at: order.createdAt });
+            return { ok: true };
+          } else if (task === 'table-ready') {
             requireThat(role === 'admin' || role === 'service', 'Only Service can mark a table ready.', 403);
             const table = current.tables.find(row => row.code === input.id);
             requireThat(table?.active, 'Choose an active table.', 404);
@@ -309,6 +330,7 @@ export function createApi({ store, origin, defaultSlug, demoEnabled = false, sup
               order.servingStaff = user.id;
             } else if (task === 'approve-order') {
               requireThat(role === 'admin' || role === 'service', 'Only service staff and administrators can accept pay-after orders.', 403);
+              requireThat(!editingOrder(order), 'The customer is still allowed to edit. Wait for the edit period to end.', 409);
               if (order.payAfter && order.serviceApprovedAt) return { ok: true };
               requireThat(awaitingServiceApproval(order), 'This order is not awaiting service approval.', 409);
               order.serviceApprovedAt = new Date().toISOString();
@@ -391,11 +413,13 @@ export function createApi({ store, origin, defaultSlug, demoEnabled = false, sup
       // writes. Public menu viewing does not grant staff or other-guest access.
       if (action === 'menu' && !post) {
         const table = findTable(state);
-        const sessions = ownSessions(state).filter(session => session.table === table.code);
+        // Clearing the table closes every party's session. Keep those orders in
+        // staff history, but never send them back to a customer's cleared table.
+        const sessions = ownSessions(state).filter(session => session.table === table.code && !session.closed);
         const sessionIds = new Set(sessions.map(session => session.id));
         const orders = state.orders.filter(row => row.table === table.code && sessionIds.has(row.session));
         const session = sessions.find(row => !row.closed);
-        const currentVisit = session || sessions.at(-1);
+        const currentVisit = session;
         const branch = state.branches.find(row => row.id === table.branch);
         const catalog = branchCatalog(state, branch);
         const menu = catalog.menu.filter(item => !item.archived);
@@ -412,7 +436,7 @@ export function createApi({ store, origin, defaultSlug, demoEnabled = false, sup
           hasAccount: Boolean(guestAccount(state)) }, 200, !validToken ? setCookie(url, guestCookie, token, 2592000) : undefined);
       }
 
-      requireThat(post && ['session', 'quote', 'order', 'split', 'pay', 'renew-test-payment', 'paymongo-test/create', 'paymongo-test/check', 'assistance', 'bill-out', 'feedback'].includes(action), 'Action not found.', 404);
+      requireThat(post && ['session', 'quote', 'order', 'edit-order', 'split', 'pay', 'renew-test-payment', 'paymongo-test/create', 'paymongo-test/check', 'assistance', 'bill-out', 'feedback'].includes(action), 'Action not found.', 404);
       requireThat(validToken, 'Open the table menu before placing an order.', 403);
       // Delegate sandbox QR creation/checking to its own handler. Provider calls
       // run outside generic mutation retries; the handler separately reserves,
@@ -439,7 +463,7 @@ export function createApi({ store, origin, defaultSlug, demoEnabled = false, sup
       }
       return json(await mutate(slug, current => {
         const table = findTable(current);
-        if (['session', 'order', 'assistance'].includes(action)) {
+        if (['session', 'order', 'edit-order', 'assistance'].includes(action)) {
           requireThat((input.visit ?? 0) === (table.visit || 0), 'This visit has ended. Scan your table QR to start a new visit.', 410);
         }
         const sessions = ownSessions(current);
@@ -462,6 +486,15 @@ export function createApi({ store, origin, defaultSlug, demoEnabled = false, sup
         // These guest bill actions require an owned order. Splitting and the
         // original local QR simulation use orders.mjs; PayMongo test payments
         // follow the separate provider-verification route above.
+        if (action === 'edit-order') {
+          const order = current.orders.find(row => row.id === input.id && row.table === table.code && sessions.some(s => s.id === row.session && !s.closed));
+          requireThat(order, 'Order not found.', 404);
+          const branch = current.branches.find(row => row.id === table.branch);
+          requireThat(!orderingMessage(branch), orderingMessage(branch), 409);
+          editOrder(order, branchCatalog(current, branch), input);
+          current.audit.push({ action: 'order-edited', actor: 'guest', subject: order.id, branch: order.branch, at: order.editedAt });
+          return orderView(order);
+        }
         if (action === 'split' || action === 'pay' || action === 'renew-test-payment') {
           const order = current.orders.find(row => row.id === input.id && row.table === table.code && sessions.some(s => s.id === row.session));
           requireThat(order, 'Order not found.', 404);
@@ -480,6 +513,7 @@ export function createApi({ store, origin, defaultSlug, demoEnabled = false, sup
           const order = current.orders.find(row => row.id === input.id && row.session === session.id && row.table === table.code);
           requireThat(order && order.payment.method === 'cash' && order.payment.status === 'pending' && !terminal.includes(order.status),
             'This order does not have an outstanding cash balance.', 404);
+          requireThat(!editingOrder(order), 'Wait for the edit period to end before requesting the bill.', 409);
           requireThat(!awaitingServiceApproval(order), 'Wait for Service to accept the order before requesting the bill.', 409);
           if (!current.assistance.some(row => row.kind === 'bill' && row.orderId === order.id && !row.resolved)) {
             limit(current, 'guest:' + session.id, 20);
@@ -506,7 +540,8 @@ export function createApi({ store, origin, defaultSlug, demoEnabled = false, sup
           requireThat(input.timing !== 'after' || (current.payAfterEnabled ?? current.demo), 'This restaurant requires payment before preparation.', 422);
           const branch = current.branches.find(row => row.id === table.branch);
           const order = placeOrder(current, { table, session, method: input.method, timing: input.timing, key: input.key, lines: input.lines,
-            expectedTotal: input.expectedTotal, catalog: branchCatalog(current, branch), pausedMessage: orderingMessage(branch), paymongoTestEnabled: paymongoEnabled(slug) });
+            expectedTotal: input.expectedTotal, customerName: input.customerName, orderNote: input.orderNote,
+            catalog: branchCatalog(current, branch), pausedMessage: orderingMessage(branch), paymongoTestEnabled: paymongoEnabled(slug) });
           current.audit.push({ action: 'order-placed', actor: 'guest', subject: order.id, branch: order.branch, at: order.createdAt });
           return orderView(order);
         }

@@ -10,6 +10,8 @@ import { ui, setCopy } from '../i18n.js';
 import { setApiContext, api } from '../shared/api.js';
 import { restaurant, root, shell, icon, photos, notify, qrURL } from '../app.js';
 import { keepViewSynced } from '../sync.js';
+import { orderEditorHTML, addOrderEditorLine, readOrderEditor } from '../shared/order-editor.js';
+import { playFeedback } from '../shared/motion.js';
 
 function readCart(key) {
   try {
@@ -49,6 +51,7 @@ export async function guestPage(slug, code) {
     get checkoutSignature() { return checkoutSignature; },
     set checkoutSignature(value) { checkoutSignature = value; },
     get checkoutTotal() { return checkoutTotal; },
+    get customerName() { return customerName; },
     set checkoutTotal(value) { checkoutTotal = value; },
     get content() { return content; },
     get data() { return data; },
@@ -72,7 +75,8 @@ export async function guestPage(slug, code) {
     set search(value) { search = value; },
     get syncCart() { return syncCart; },
     get totals() { return totals; },
-    get upsertOrder() { return upsertOrder; }
+    get upsertOrder() { return upsertOrder; },
+    get visitClosed() { return visitClosed; }
   });
   const { refreshMenu, showMenu, customize } = createMenu(getFeatureContext);
   const { refreshCart, showCart, editLineNote } = createCart(getFeatureContext);
@@ -84,9 +88,17 @@ export async function guestPage(slug, code) {
   let data = await api('menu');
   const visit = data.visit ?? 0;
   const visitEnded = 'This visit has ended. Scan your table QR to start a new visit.';
+  let visitClosed = false;
   setApiContext({ slug, table: code, visit });
   if (data.hasAccount) await api('session', {}, 'POST');
   const cartRestaurant = slug === restaurant ? root.dataset.cartRestaurant || slug : slug;
+  const nameKey = 'guest-name:' + cartRestaurant;
+  let customerName = '';
+  try { customerName = (localStorage.getItem(nameKey) || '').trim().slice(0, 80); } catch { /* Still usable without device storage. */ }
+  function saveCustomerName(value) {
+    customerName = String(value || '').trim().slice(0, 80);
+    try { localStorage.setItem(nameKey, customerName); } catch { /* Keep the name in memory for this page. */ }
+  }
   const cartKey = 'cart:' + cartRestaurant + ':' + code + (visit ? ':' + visit : '');
   const attemptKey = cartKey + ':checkout';
   const orderNoteKey = cartKey + ':order-note';
@@ -112,7 +124,20 @@ export async function guestPage(slug, code) {
     + '<section id="guest-content"></section><nav class="guest-navigation" aria-label="Guest views" data-copy-aria-label="Guest views"><button type="button" data-view="menu">' + icon('menu') + ui('Menu') + '</button><button type="button" data-view="orders">' + icon('orders') + ui('Your orders') + '</button></nav><dialog id="guest-dialog" aria-labelledby="guest-dialog-title"></dialog></main>');
   const content = document.querySelector('#guest-content');
   const dialog = document.querySelector('#guest-dialog');
-  const { openProviderPayment, checkProviderPayment } = createProviderPayment({ api, modal, upsertOrder, dialog });
+  const nameButton = document.createElement('button');
+  nameButton.type = 'button';
+  nameButton.className = 'button light';
+  nameButton.dataset.guest = 'name';
+  nameButton.innerHTML = ui('Change name');
+  document.querySelector('.menu-head > div').append(nameButton);
+  function askName() {
+    modal('What’s your name?', '<p>' + ui('We’ll use your name to identify your orders at this table.') + '</p>'
+      + '<form id="guest-name"><label>' + ui('Your name') + '<input name="customerName" maxlength="80" autocomplete="given-name" required value="' + esc(customerName) + '"></label>'
+      + '<p class="muted">' + ui('Your name is remembered on this device for this restaurant.') + '</p><button class="button">' + ui('Continue to menu') + '</button></form>');
+    dialog.querySelector('.close').hidden = !customerName;
+    dialog.querySelector('input').focus();
+  }
+  const { openProviderPayment, checkProviderPayment } = createProviderPayment({ api, modal, upsertOrder, dialog, isActive: () => !visitClosed });
   let lastProviderCheck = 0;
   const connection = document.createElement('p');
   connection.className = 'connection-notice';
@@ -148,7 +173,10 @@ export async function guestPage(slug, code) {
   function modal(title, inner) {
     delete dialog.dataset.providerOrder;
     dialog.innerHTML = '<div class="modal-head"><h2 id="guest-dialog-title" tabindex="-1">' + ui(title) + '</h2><button class="button light close" type="button" data-guest="close" aria-label="Close dialog" data-copy-aria-label="Close dialog">×</button></div>' + inner;
-    if (!dialog.open) dialog.showModal();
+    if (!dialog.open) {
+      dialog.showModal();
+      playFeedback(dialog, 'dialog');
+    }
     dialog.querySelector("h2").focus();
   }
   const assistanceOptions = { waiter: 'Call a waiter', water: 'Drinking water', utensils: 'Extra utensils', napkins: 'Napkins', table: 'Table assistance' };
@@ -160,6 +188,7 @@ export async function guestPage(slug, code) {
     syncCart();
     dialog.close();
     refreshCart();
+    playFeedback(document.querySelector('.cart-bar button'), 'cart');
     notify('Added to cart.');
   }
 
@@ -175,15 +204,24 @@ export async function guestPage(slug, code) {
     if (refreshing) return;
     refreshing = true;
     try {
-      const pendingProvider = data.orders.find(order => order.payment.method === 'paymongo_test' && ['pending', 'expired'].includes(order.payment.status) && !['completed','rejected','cancelled'].includes(order.status));
-      if (pendingProvider && Date.now() - lastProviderCheck > 5000) {
-        lastProviderCheck = Date.now();
-        await checkProviderPayment(pendingProvider.id);
-      }
       const revision = orderRevision;
       const next = await api('menu', { cart: cart.map(row => row.id).join(',') });
       if (revision !== orderRevision || navigator.onLine === false) return;
-      if ((next.visit ?? 0) !== visit) next.orderingMessage = visitEnded;
+      if ((next.visit ?? 0) !== visit || visitClosed) {
+        // End the old phone view as soon as Service clears the table. Clear
+        // stored drafts too, so a new visit cannot restore the previous basket.
+        // Late checkout/payment responses must not put an old order back here.
+        if (!visitClosed) {
+          visitClosed = true;
+          orderRevision++;
+          cart = []; orderNote = ''; checkoutKey = null; checkoutSignature = ''; checkoutTotal = 0;
+          syncCart(); remember(orderNoteKey, ''); remember(attemptKey, null);
+          delete dialog.dataset.providerOrder;
+          if (dialog.open) dialog.close();
+        }
+        Object.assign(next, { orderingMessage: visitEnded, visitEnded: true, orders: [], visitOrderIds: [], billRequests: [],
+          assistanceRequests: [], assistance: false, session: undefined });
+      }
       connection.hidden = true;
       connection.textContent = '';
       const changed = (JSON.stringify(next.orders) !== JSON.stringify(data.orders)
@@ -213,14 +251,23 @@ export async function guestPage(slug, code) {
         if (searchHadFocus) content.querySelector('#search').focus();
       } else if (orderingChanged || menuChanged && document.activeElement?.id !== 'search') refreshMenu();
       if (menuChanged) refreshCart();
+      if (visitClosed) refreshCart();
       if (dialog.open && dialog.querySelector('[data-assistance-kind]') &&
         JSON.stringify(previousAssistance) !== JSON.stringify(next.assistanceRequests)) showAssistance();
+      // Read the current table visit before asking PayMongo about a payment.
+      // A closed session's provider error must not prevent the table reset.
+      const pendingProvider = !visitClosed && data.orders.find(order => order.payment.method === 'paymongo_test' && ['pending', 'expired'].includes(order.payment.status) && !['completed','rejected','cancelled'].includes(order.status));
+      if (pendingProvider && Date.now() - lastProviderCheck > 5000) {
+        lastProviderCheck = Date.now();
+        await checkProviderPayment(pendingProvider.id);
+      }
     } finally { refreshing = false; }
   }
   // Publish a returned order into the local list. Interactive operations move
   // to Your orders; quiet payment checks update the visible order list only, so
   // a background status check cannot pull a customer away from browsing the menu.
   function upsertOrder(order, { quiet = false } = {}) {
+    if (visitClosed) return;
     orderRevision++;
     data.orders = [order, ...data.orders.filter(row => row.id !== order.id)].sort((a, b) => b.number - a.number);
     if (quiet) { if (active === 'orders') showOrders(); return; }
@@ -234,6 +281,16 @@ export async function guestPage(slug, code) {
     if (!button || button.disabled) return;
     const d = button.dataset;
     try {
+      if (d.guest === 'name' || !customerName && button.closest('.table-guest') && !button.closest('#guest-name')) { askName(); return; }
+      if (button.hasAttribute('data-add-order-line')) { addOrderEditorLine(button.closest('form'), data.menu); return; }
+      if (d.editOrder) {
+        const order = data.orders.find(row => row.id === d.editOrder);
+        if (!order?.canEdit) { await refresh(); return notify('Your order is with Service now. Ask a staff member for changes.', true); }
+        modal('Edit order #' + order.number, '<p class="muted">Update your items below. Set quantity to 0 to remove a dish.</p><form id="edit-order" data-id="' + esc(order.id)
+          + '" data-revision="' + (order.revision || 0) + '">' + orderEditorHTML(data.menu, order)
+          + '<button class="button">Save changes</button><p class="feedback" role="status"></p></form>');
+        return;
+      }
       if (d.view) {
         selectView(d.view);
         document.querySelector('#guest-heading').focus({ preventScroll: true });
@@ -257,8 +314,15 @@ export async function guestPage(slug, code) {
       // Review order asks the server for the latest prices before the customer
       // commits. Temporarily disable the button so repeated taps do not open it twice.
       if (d.guest === 'checkout') {
+        const label = button.innerHTML;
         button.disabled = true;
-        try { await checkout(); } finally { button.disabled = false; }
+        button.setAttribute('aria-busy', 'true');
+        button.innerHTML = ui('Reviewing prices…');
+        try { await checkout(); } finally {
+          button.disabled = false;
+          button.removeAttribute('aria-busy');
+          button.innerHTML = label;
+        }
       }
       if (d.guest === 'assistance') showAssistance();
       // The customer asked for help, such as drinking water. Save the request
@@ -354,6 +418,18 @@ export async function guestPage(slug, code) {
     event.preventDefault();
     const form = event.target;
     const values = new FormData(form, event.submitter);
+    if (form.id === 'guest-name') {
+      const input = form.elements.customerName;
+      if (!String(values.get('customerName') || '').trim()) {
+        input.setCustomValidity('Please enter your name.');
+        input.reportValidity();
+        input.addEventListener('input', () => input.setCustomValidity(''), { once: true });
+        return;
+      }
+      saveCustomerName(values.get('customerName'));
+      dialog.close();
+      return;
+    }
     // The customer saved a note for one basket item, such as no onions. Keep
     // it with that item and return to the basket; nothing goes to Kitchen yet.
     if (form.id === 'item-note') {
@@ -372,6 +448,13 @@ export async function guestPage(slug, code) {
       addToCart({ id: form.dataset.id, quantity: Number(values.get('quantity')), options: values.getAll('option'), notes: values.get('notes') });
       return;
     }
+    if (form.id === 'checkout' && !String(values.get('customerName') || '').trim()) {
+      const input = form.elements.customerName;
+      input.setCustomValidity('Please enter your name.');
+      input.reportValidity();
+      input.addEventListener('input', () => input.setCustomValidity(''), { once: true });
+      return;
+    }
     // Do not accept another submission while the current one is being sent.
     // This protects against accidental double taps while the connection is slow.
     if (checkoutBusy) return;
@@ -386,10 +469,28 @@ export async function guestPage(slug, code) {
       // Only clear the basket after the server returns the saved order, so a failed
       // request does not make the customer lose their choices.
       if (form.id === 'checkout') {
+        saveCustomerName(values.get('customerName'));
         const choice = values.get('method');
         order = await api('order', { method: choice === 'after' ? 'cash' : choice, timing: choice === 'after' ? 'after' : 'now',
-          key: checkoutKey, lines: cart, expectedTotal: checkoutTotal, orderNote }, 'POST');
+          key: checkoutKey, lines: cart, expectedTotal: checkoutTotal, orderNote, customerName }, 'POST');
+        if (visitClosed) return;
         finishCheckout(order);
+      } else if (form.id === 'edit-order') {
+        // Review current server prices immediately before saving. The API also
+        // checks the fixed deadline inside its database write, so a late click
+        // cannot replace a ticket that Service is already allowed to accept.
+        const input = readOrderEditor(form);
+        const signature = JSON.stringify(input);
+        if (form.dataset.reviewedSignature !== signature) {
+          const quote = await api('quote', { lines: input.lines }, 'POST');
+          if (visitClosed) return;
+          form.dataset.reviewedSignature = signature;
+          form.dataset.reviewedTotal = quote.total;
+          feedback.textContent = 'New total: ' + currency(quote.total) + '. Check your items, then confirm your changes.';
+          form.querySelector('button:not([type="button"])').textContent = 'Confirm ' + currency(quote.total);
+          return;
+        }
+        order = await api('edit-order', { ...input, id: form.dataset.id, revision: Number(form.dataset.revision), expectedTotal: Number(form.dataset.reviewedTotal) }, 'POST');
       } else if (form.id === 'split') {
         order = await api('split', { id: form.dataset.id, mode: values.get('mode'), diners: values.get('diners').split('\n').map(s => s.trim()).filter(Boolean),
           assignments: values.getAll('assignment').map(value => value === '' ? -1 : Number(value)) }, 'POST');
@@ -399,13 +500,15 @@ export async function guestPage(slug, code) {
       } else {
         order = await api('pay', { id: form.dataset.id, split: form.dataset.share, outcome: values.get('outcome') }, 'POST');
       }
+      if (visitClosed) return;
       dialog.close(); upsertOrder(order);
       if (form.id === 'checkout' && order.payment.method === 'paymongo_test') await openProviderPayment(order);
-      notify(form.id === 'checkout' ? (order.payAfter ? 'Order sent to Service for review.'
+      notify(form.id === 'checkout' ? (order.canEdit ? 'Please check your order. You can still make changes.' : order.payAfter ? 'Order sent to Service for review.'
         : order.payment.method === 'cash' ? 'Order sent to Service for cash collection.'
           : 'Order placed. Open QR Ph test payment to send it to the kitchen.') : form.id === 'order-feedback' ? 'Thanks for your feedback.'
           : form.id === 'pay' && order.payment.status === 'paid' ? 'Test payment complete. Order sent to Kitchen.' : 'Order updated.');
     } catch (error) {
+      if (visitClosed) return;
       // The restaurant reports that checkout could not use the previous state.
       // Ask for a fresh review instead of repeatedly sending the old total. If
       // review also fails, leave its explanation beside the form for the customer.
@@ -416,12 +519,19 @@ export async function guestPage(slug, code) {
         } catch (quoteError) {
           feedback.textContent = quoteError.message;
         }
-      } else feedback.textContent = error.message;
+      } else {
+        feedback.textContent = error.message;
+        if (form.id === 'edit-order' && error.status === 409) {
+          delete form.dataset.reviewedSignature;
+          form.querySelector('button:not([type="button"])').textContent = 'Review changes';
+        }
+      }
     }
     finally { checkoutBusy = false; buttons.forEach(button => { button.disabled = false; }); }
   });
-  document.addEventListener('cancel', event => { if (checkoutBusy) event.preventDefault(); }, true);
+  document.addEventListener('cancel', event => { if (checkoutBusy || !customerName && !visitClosed) event.preventDefault(); }, true);
   selectView('menu');
+  if (!customerName) askName();
   keepViewSynced(refresh, message => {
     if (!connection.hidden && connection.textContent === message) return;
     connection.hidden = false;

@@ -1,5 +1,6 @@
 // Staff edit forms: builds fields for the selected feature; events.js submits and normalizes values.
 import { esc } from '../shared/formatting.js';
+import { orderEditorHTML, tableOrderMenu } from '../shared/order-editor.js';
 
 export function createForms(getContext) {
   // Called by events.js for a data-edit button. Resolve the record from current
@@ -8,6 +9,16 @@ export function createForms(getContext) {
   function editForm(type, id) {
     const { data, form, select, area, menuItem, selectedMenu, notify, field, check, showModal } = getContext();
 
+    if (type === 'table-order') {
+      const row = data.tables.find(table => table.code === id);
+      if (!row || data.role !== 'admin') return;
+      form(type, 'Add Pay later order · Table ' + row.name,
+        '<p>Choose dishes and enter who this order is for. Service reviews it after the configured edit period.</p>'
+        + '<input type="hidden" name="visit" value="' + (row.visit || 0) + '">'
+        + '<input type="hidden" name="key" value="' + crypto.randomUUID() + '">'
+        + orderEditorHTML(tableOrderMenu(data, id)), id);
+      return;
+    }
     if (type === 'table-ready') {
       const row = data.tables.find(table => table.code === id);
       if (row) form(type, 'Clear Table ' + row.name + ' for next guests',
@@ -101,7 +112,9 @@ export function createForms(getContext) {
         + field('taxBps', 'Tax (%)', row.taxBps / 100, 'type="number" min="0" max="100" step="0.01" required')
         + field('serviceBps', 'Service charge (%)', row.serviceBps / 100, 'type="number" min="0" max="100" step="0.01" required')
         + field('targetMinutes', 'Preparation target (minutes)', row.targetMinutes, 'type="number" min="1" max="240" required')
-        + check('payAfterEnabled', 'Allow Pay after with Service approval', row.payAfterEnabled)
+        + field('orderEditGraceSeconds', 'Pay later edit period (seconds)', row.orderEditGraceSeconds ?? 5, 'type="number" min="0" max="600" step="1" required')
+        + '<p class="muted">5 = five seconds · 120 = two minutes · 0 = no editing. Applies to new Pay later orders. Service can accept after this period.</p>'
+        + check('payAfterEnabled', 'Allow Pay later with Service approval', row.payAfterEnabled)
         + check('assistanceEnabled', 'Allow digital assistance requests', row.assistanceEnabled));
     }
   }

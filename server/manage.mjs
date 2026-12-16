@@ -27,6 +27,7 @@ export function manage(state, action, input) {
     state.taxBps = number(input.taxBps, 0, 10000, 'tax rate');
     state.serviceBps = number(input.serviceBps, 0, 10000, 'service rate');
     state.targetMinutes = number(input.targetMinutes, 1, 240, 'preparation target');
+    if (input.orderEditGraceSeconds !== undefined) state.orderEditGraceSeconds = number(input.orderEditGraceSeconds, 0, 600, 'Pay later edit period (0–600 seconds)');
     if (typeof input.payAfterEnabled === 'boolean') state.payAfterEnabled = input.payAfterEnabled;
     if (typeof input.assistanceEnabled === 'boolean') state.assistanceEnabled = input.assistanceEnabled;
   } else if (action === 'branch') {

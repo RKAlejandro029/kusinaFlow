@@ -1,5 +1,6 @@
 // Register delegated controls once. Each callback reads current state at interaction time.
 // This module routes clicks and submits; page modules own markup and the server owns permissions.
+import { addOrderEditorLine, readOrderEditor, tableOrderMenu } from '../shared/order-editor.js';
 export function bindStaffEvents(getContext) {
   const { content, dialog, root } = getContext();
   // Handle screen filters without saving restaurant data. Station changes select
@@ -52,10 +53,18 @@ export function bindStaffEvents(getContext) {
     const d = button.dataset;
     try {
       if (d.sound !== undefined) { await toggleKitchenSound(); return; }
-      if (d.close !== undefined) dialog.close();
+      if (d.close !== undefined) {
+        if (dialog.dataset.saving !== 'true') dialog.close();
+        return;
+      }
       if (d.logout !== undefined) { await api('logout', {}, 'POST'); location.assign('/login?restaurant=' + slug); }
       // An Edit button identifies both what is being edited and which record.
       // Ask forms.js to build the right fields, then show them in the shared dialog.
+      if (button.hasAttribute('data-add-order-line')) {
+        const form = button.closest('form');
+        addOrderEditorLine(form, tableOrderMenu(data, form.dataset.id));
+        return;
+      }
       if (d.edit) editForm(d.edit, d.id);
       // A crew member selected a table. Open its orders and requests together
       // so they can act without searching several separate pages.
@@ -172,6 +181,7 @@ export function bindStaffEvents(getContext) {
     let { selectedMenu } = getContext();
     event.preventDefault();
     const form = event.target;
+    if (dialog.dataset.saving === 'true') return;
     const values = new FormData(form);
     const task = form.dataset.form;
     const id = form.dataset.id;
@@ -181,8 +191,13 @@ export function bindStaffEvents(getContext) {
     if (task === 'payment') delete input.tendered;
     if (task === 'reassign-serving' && input.employee === 'queue') input.employee = '';
     const feedback = form.querySelector('.feedback');
-    const button = form.querySelector('button');
+    const button = form.querySelector('button:not([type="button"])');
+    const label = button.innerHTML;
+    dialog.dataset.saving = 'true';
+    form.setAttribute('aria-busy', 'true');
+    dialog.querySelector('[data-close]')?.setAttribute('aria-disabled', 'true');
     button.disabled = true;
+    button.textContent = 'Saving…';
     feedback.textContent = 'Saving…';
     try {
       // Menu forms display pesos and text add-ons; storage expects integer centavos
@@ -212,9 +227,11 @@ export function bindStaffEvents(getContext) {
         input.taxBps = Math.round(Number(input.taxBps) * 100);
         input.serviceBps = Math.round(Number(input.serviceBps) * 100);
         input.targetMinutes = Number(input.targetMinutes);
+          input.orderEditGraceSeconds = Number(input.orderEditGraceSeconds);
         input.payAfterEnabled = values.has('payAfterEnabled');
         input.assistanceEnabled = values.has('assistanceEnabled');
       }
+      if (task === 'table-order') { Object.assign(input, readOrderEditor(form)); input.visit = Number(input.visit); delete input.newDish; delete input.quantity; delete input.option; delete input.notes; }
       if (task === 'table-ready') input.visit = Number(input.visit);
       // Convert form units once before the API; submitted orders keep their recorded totals.
       // send() throws if the write fails, but returns false if the write succeeded
@@ -236,7 +253,13 @@ export function bindStaffEvents(getContext) {
     // A failed form write stays open with its error beside the Save button. The
     // finally block restores that button so staff can correct the input and retry.
     } catch (error) { feedback.textContent = error.message; }
-    finally { button.disabled = false; }
+    finally {
+      delete dialog.dataset.saving;
+      form.removeAttribute('aria-busy');
+      dialog.querySelector('[data-close]')?.removeAttribute('aria-disabled');
+      button.disabled = false;
+      button.innerHTML = label;
+    }
   });
 
 }
